@@ -58,6 +58,7 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,FrameRead} {
     defer {Win.unco()}
     if Win.mf_start(0x20070,0)<0 {log("probe=mf-failed");return 3u8}
     defer {let _=Win.mf_stop()}
+    if env("BLOODCUE_DAILY")=="1" {return probe_daily(q)}
     if env("BLOODCUE_CONTRACT")=="1" {return probe_contract(q)}
     if env("BLOODCUE_PROFILE_STEP")!="" {return session_probe(q)}
     if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated", .Create) || !probe_storage(q.profile) {
