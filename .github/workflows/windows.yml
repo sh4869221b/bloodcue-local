@@ -23,6 +23,8 @@ jobs:
       archive: ${{ steps.player.outputs.sha256 }}
       probe: ${{ steps.player.outputs.probe }}
       core: ${{ steps.player.outputs.core }}
+      motion: ${{ steps.motion.outputs.sha256 }}
+      reference: ${{ steps.baseline.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -39,6 +41,31 @@ jobs:
       - name: Test, cross-build and inspect the Windows ZIP
         id: player
         run: bloodcue-core/tools/ci-player.sh
+      - name: Generate one moving 1080p60 input for both versions
+        id: motion
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 bloodcue-core/tests/perf/motion.py dist/daily-motion.mp4
+          echo "sha256=$(sha256sum dist/daily-motion.mp4 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Check out the matching v0.2.2 frame probe and Core
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 33d8e38bed3ea6cb5b24dffe02eecc2c59dac37f
+          path: before
+          persist-credentials: false
+          submodules: true
+      - name: Build the pinned frame reference
+        id: baseline
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
+        run: |
+          (cd before && ./build.sh --probe)
+          cp before/rebuild-*/BloodCueLocalProbe.exe dist/ReferenceProbe.exe
+          echo "sha256=$(sha256sum dist/ReferenceProbe.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Pass the exact synthetic test inputs to Windows
         id: store
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -47,6 +74,8 @@ jobs:
           path: |
             dist/BloodCue-Local-win-x64.zip
             dist/BloodCueLocalProbe.exe
+            dist/daily-motion.mp4
+            dist/ReferenceProbe.exe
           if-no-files-found: error
           retention-days: 1
 
@@ -102,12 +131,20 @@ jobs:
             dist/frames/windows-150.png
           retention-days: 1
           if-no-files-found: error
+      - name: Compare dark and light synthetic back buffers with the release
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
+        shell: pwsh
+        env:
+          BASELINE: ${{ needs.build.outputs.reference }}
+          SHA256: ${{ needs.build.outputs.archive }}
+        run: ./tests/compare-frames.ps1 -Reference $env:BASELINE -Archive $env:SHA256
       - name: Compare offline 1080p60 playback with the verified release
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         shell: pwsh
         env:
           SHA256: ${{ needs.build.outputs.archive }}
-        run: python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256 --software --seek
+          MOTION: ${{ needs.build.outputs.motion }}
+        run: python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256 --software --seek --motion dist/daily-motion.mp4 $env:MOTION
       - name: Retain only the Windows-tested distribution for the main commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
