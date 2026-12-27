@@ -107,7 +107,7 @@ jobs:
         shell: pwsh
         env:
           SHA256: ${{ needs.build.outputs.archive }}
-        run: python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256 --software
+        run: python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256 --software --seek
       - name: Retain only the Windows-tested distribution for the main commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
