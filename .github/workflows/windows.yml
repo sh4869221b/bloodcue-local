@@ -102,6 +102,12 @@ jobs:
             dist/frames/windows-150.png
           retention-days: 1
           if-no-files-found: error
+      - name: Compare offline 1080p60 playback with the verified release
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
+        shell: pwsh
+        env:
+          SHA256: ${{ needs.build.outputs.archive }}
+        run: python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256 --software
       - name: Retain only the Windows-tested distribution for the main commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
