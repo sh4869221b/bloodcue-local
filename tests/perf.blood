@@ -1,0 +1,66 @@
+namespace player
+
+// Two ordinary FILE_ID_BOTH_DIR_INFO batches with 256 variable names each.
+// 120 WCHAR records are 8-byte aligned and fit in the player's 64 KiB read.
+priv fn sample_batch(start:u64) -> Vec<u16> {
+    let packet=Vec.filled<u16>(256*120,0)
+    for j in 0..256u64 {
+        let offset=j*120
+        let i=(start+j)*137%512
+        let name=row_name(i)
+        if i%5==0 {name=name.replace(".mp4"," [HD].MP4")}
+        let wide=std.utf16.utf8_to_utf16(name)
+        if wide.len()>68 {return []}
+        if j!=255 {packet[offset]=240}
+        packet[offset+4]=456
+        packet[offset+12]=((i%31)*117).to_u16()
+        packet[offset+20]=(33989+i).to_u16()
+        packet[offset+30]=(wide.len()*2).to_u16()
+        packet[offset+48]=(i+1).to_u16()
+        for k in 0..wide.len() {packet[offset+52+k]=wide[k]}
+    }
+    move packet
+}
+
+priv fn product_sample(name:str) -> str {
+    if name=="pixels" {return check_pixels()}
+    if name!="listing" {return ""}
+    let first=sample_batch(0)
+    let second=sample_batch(256)
+    let count=48u64
+    let sum=0u64
+    let span=std.perf.Span.begin()
+    for j in 0..count {
+        let data=DirectoryData {}
+        if !read_batch(first,mut data) || !read_batch(second,mut data) || data.rows.len()!=512 {let _=span.end();return ""}
+        sort_entries(mut data.rows,SortOrder {column:.Name,descending:false})
+        sum+=data.packed+data.rows[j].id.index
+    }
+    sample_result(name,count,span.end(),sum)
+}
+priv fn check_pixels() -> str {
+    let s=Software {width:256,height:512,stride:256}
+    apply_crop(mut s,VideoArea {w:256,h:512})
+    s.source=Vec.filled<u8>(s.stride*s.height*3/2,0)
+    s.bgra=Vec.filled<u32>(s.out_w*s.out_h,0)
+    let base=s.stride*s.height
+    for i in 0..base {s.source[i]=(i%256).to_u8()}
+    let tested=0u64
+    for matrix in [1u32,2u32] {
+        for range in [1u32,2u32] {
+            s.coeff=coefficients(VideoColor {matrix,range})
+            for v in 0..256u64 {
+                for pair in 0..base/4 {
+                    s.source[base+2*pair]=(pair/128).to_u8()
+                    s.source[base+2*pair+1]=v.to_u8()
+                }
+                convert_nv12(mut s)
+                for i in 0..base {
+                    if bgra_word(s.coeff,(i%256).to_i32(),(i/512).to_i32(),v.to_i32())!=s.bgra[i] {return ""}
+                    tested+=1
+                }
+            }
+        }
+    }
+    "$tested pixel compares OK\n"
+}

@@ -1,7 +1,7 @@
 namespace player
 
 priv fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
-    past_guarded(input,stop,0)
+    past_guarded(input.clone(),stop,0)
 }
 
 priv fn fake_page() -> str {

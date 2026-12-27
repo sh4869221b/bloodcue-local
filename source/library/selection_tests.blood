@@ -206,3 +206,26 @@ test "folder sort choices round trip through all six v1 combinations" {
     assert !panel_valid(PanelPrefs { sort: 3 })
     assert (try std.json.decode<DirectoryRequest>(r#"{"path":"x","sort":55}"#)) is .Err(_)
 }
+
+test "directory rows reuse original lowercase names without changing filters, order or conflicting IDs" {
+    let data = DirectoryData {}
+    for name in ["日本語 sm9.mp4","日本語 SM9.MP4","sm11 [so12].mp4","20261201｜sm91｜作者｜散歩｜3-12.mp4","字幕.txt"] {
+        assert append_file(mut data,name.clone(),0,Identity {},14,35)
+    }
+    assert data.rows[0].folded == "" && data.rows[1].folded == "日本語 sm9.mp4"
+    for row in data.rows { assert sort_key(row) == std.text.ascii_lower_str(row.name) }
+    let lib = Library {loaded:true, rows:move data.rows}
+    lib.prefs.videos_only = true
+    rebuild_library(mut lib,"","")
+    assert lib.visible.len() == 4
+    materialize_view(mut lib)
+    assert at(lib,0).video == "sm91" && at(lib,0).title is .Columns(_)
+    assert at(lib,1).video == "" && at(lib,1).title is .Plain
+    assert at(lib,2).name == "日本語 SM9.MP4" && at(lib,3).name == "日本語 sm9.mp4"
+    assert at(lib,2).video == "sm9" && at(lib,3).video == "sm9"
+    lib.filter = "SM9."
+    rebuild_library(mut lib,"","")
+    assert lib.visible.len() == 2
+    sort_library(mut lib, SortOrder {column:.Modified, descending:true})
+    assert at(lib,0).name == "日本語 sm9.mp4" && at(lib,1).name == "日本語 SM9.MP4"
+}

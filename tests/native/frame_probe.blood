@@ -1,37 +1,5 @@
 namespace player
 
-// Probe binary only. Read just the synthetic application's BGRA back
-// buffer between EndDraw and Present. Never capture desktop or web data.
-priv extern service FrameRead {
-    @indirect fn map_texture(fp:u64,ctx:u64,resource:u64,sub:u32,kind:u32,flags:u32,@ptr mut mapped:[u64]) -> i32
-    @indirect fn unmap_texture(fp:u64,ctx:u64,resource:u64,sub:u32)
-}
-priv fn read_frame(g:Graphics) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
-    let width=g.px.to_u64()
-    let height=g.py.to_u64()
-    if width==0 || height==0 || width>4096 || height>2160 {return []}
-    let desc:[u32;11]=[g.px,g.py,1,1,87,1,0,3,0,0x20000,0]
-    let copy:[u64;1]=[0]
-    if Com.texture(slot(g.dev,5),g.dev,desc,0,mut copy)<0 {return []}
-    defer {release(copy[0])}
-    Com.copy_tex(slot(g.ctx,47),g.ctx,copy[0],g.back)
-    let mapped:[u64;2]=[0,0]
-    if FrameRead.map_texture(slot(g.ctx,14),g.ctx,copy[0],0,1,0,mut mapped)<0 {return []}
-    defer {FrameRead.unmap_texture(slot(g.ctx,15),g.ctx,copy[0],0)}
-    let stride=mapped[1]&0xffffffff
-    if mapped[0]==0 || stride<4*width {return []}
-    let data=Vec.filled<u8>(width*height*4,0)
-    if stride==width*4 {
-        Win.copy_out(mut data,mapped[0],width*height*4)
-    } else {
-        let row=Vec.filled<u8>(width*4,0)
-        for y in 0..height {
-            Win.copy_out(mut row,mapped[0]+y*stride,width*4)
-            for x in 0..width*4 {data[y*width*4+x]=row[x]}
-        }
-    }
-    move data
-}
 priv fn snapshot(mut app:App) -> Vec<u8> needs {Win,Com,FrameRead,std.Unsafe} {
     if !(app.g.target is .SwapChain) || !app.m.config.offline || app.web.view!=0 || app.p.t.state != .Paused {return []}
     // Skip only the final buffer flip. draw_main still uses the original
