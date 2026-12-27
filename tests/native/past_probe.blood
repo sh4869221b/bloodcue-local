@@ -28,17 +28,18 @@ priv fn seed_past_trial(mut app:App,s:Signing,video:str,goal:u64) -> bool needs 
     app.flow.job.thread==0 && app.saves.active.thread==0
 }
 priv fn supply_past_page(mut app:App,raw:str) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !(app.flow.past.phase is .Delay) || app.web.view!=0 || app.flow.past.page>1 {return false}
+    if !(app.flow.past.phase is .Delay) || app.web.view!=0 || app.flow.past.page>=PAGE_LIMIT {return false}
     let id=app.m.video_id.clone()
     let first=app.flow.past.page==0
-    let cursor=if first {1640995201u64} else {1577836801u64}
+    let cursor=if first {1640995201u64} else if app.flow.past.page==1 {1577836801u64} else {1514764801u64}
     if app.flow.past.before!=cursor {return false}
     // Use a synthetic monotonic clock in this isolated transport test.
     // The test never creates a browser or calls a network endpoint.
-    if first {app.past_guard=PastGuard {}}
+    let interval=app.m.config.past_interval_seconds*1000
+    if first {app.past_guard=PastGuard {interval}}
     let now=if first {Win.ticks()} else {app.past_guard.next}
-    if !first && reserve_past(mut app.past_guard,id,now-1,false)!=PAST_WAIT {return false}
-    if reserve_past(mut app.past_guard,id,now,first)!="" || app.past_guard.next!=now+PAGE_INTERVAL {return false}
+    if !first && (app.flow.past.until<=now || reserve_past(mut app.past_guard,id,now-1,false)!=PAST_WAIT) {return false}
+    if reserve_past(mut app.past_guard,id,now,first)!="" || app.past_guard.next!=now+interval {return false}
     let key=if first {"first-page"} else {"second-page"}
     start_past_page(mut app.flow,key)
     if accept_past_result(mut app.flow,id,if first {"old-request"} else {"first-page"},raw.clone()) ||
@@ -94,6 +95,21 @@ priv fn trial_past_ui(mut app:App,s:Signing) -> bool needs {Win,Callbacks,Com,st
        !advance_test(mut app,90) || !test_list_snapshot(app,4,3,.Past) ||
        read_archive(app.m.profile,ok_id,proof,s).doc.raw!=published.doc.raw {return false}
     log("probe=past-publish-cache-heatmap-ok")
+
+    // Advance the same scheduling clock used to reserve requests. Actual
+    // decoding, publishing and the UI use their normal Windows workers.
+    let longest="sm900900904"
+    let earlier=older.replace("2019-01","2017-01").replace("2018-01","2016-01").replace("old_","earliest_")
+    app.m.config.past_interval_seconds=300
+    if !seed_past_trial(mut app,s,longest,6) || !supply_past_page(mut app,fake_page()) {return false}
+    let .Some(first)=app.past_guard.last else {return false}
+    if !supply_past_page(mut app,older) || app.past_guard.last!=.Some(first+300000) ||
+        !supply_past_page(mut app,earlier) || app.past_guard.last!=.Some(first+600000) ||
+        app.flow.past.page!=PAGE_LIMIT || !publishing_past(app.flow) || !finish_past_worker(mut app,.Publish) ||
+        !advance_test(mut app,90) || past_busy(app.flow) || app.m.all.len()!=7 || app.p.t.media!=time ||
+        !app.flow.past_summary.contains("今回保存 6") || read_archive(app.m.profile,longest,proof,s).data.rows.len()!=7 {return false}
+    app.m.config.past_interval_seconds=60
+    log("probe=past-three-pages-at-300s-ok")
 
     let stop_id="sm900900903"
     if !seed_past_trial(mut app,s,stop_id,5) || !supply_past_page(mut app,fake_page()) ||
