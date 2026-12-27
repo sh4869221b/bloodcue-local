@@ -34,7 +34,16 @@ priv fn list_name(name:str) -> bool {
     name!="" && name!="." && name!=".." && !name.contains("\\") && !name.contains("/") &&
         !name.contains(":") && !name.contains("\0")
 }
-priv fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,bytes:u64,modified:u64) -> bool {
+// ASCII folding leaves Japanese text and already lowercase names intact.
+// In that case the entry can use its original name for sorting and filters.
+priv fn folded_name(name: str) -> str {
+    for i in 0..name.len() {
+        if std.text.is_ascii_upper(name.byte(i)) { return std.text.ascii_lower_str(name) }
+    }
+    ""
+}
+
+priv fn append_file(mut result:DirectoryData,move name:str,flags:u32,id:Identity,bytes:u64,modified:u64) -> bool {
     if (flags & (REPARSE|6))!=0 || !list_name(name) {return true}
     result.packed+=ENTRY_HDR+name.len()
     if result.packed>JOB_LIMIT || result.rows.len()>=ROW_ID || name.len()>1024 {
@@ -42,8 +51,8 @@ priv fn append_file(mut result:DirectoryData,name:str,flags:u32,id:Identity,byte
         return false
     }
     let dir=(flags & DIRECTORY)!=0
-    let folded=std.text.ascii_lower_str(name)
-    result.rows.push(Entry {name:name.clone(),folded,dir,id,bytes:if dir {0u64} else {bytes},modified})
+    let folded=folded_name(name)
+    result.rows.push(Entry {name:move name,folded,dir,id,bytes:if dir {0u64} else {bytes},modified})
     true
 }
 priv fn wide_pair(data:[u16],offset:u64) -> u64 {
@@ -64,7 +73,7 @@ priv fn read_batch(data:[u16],mut out:DirectoryData) -> bool {
         let value=data[at+52..at+52+bytes/2]
         let name=std.utf16.utf16_to_utf8_strict(value) ?? ""
         if name!="." && name!=".." && (flags & (REPARSE|6))==0 && id.index==0 {return false}
-        if !append_file(mut out,name,flags,id,wide_pair(data,at+20),wide_pair(data,at+12)) {return false}
+        if !append_file(mut out,move name,flags,id,wide_pair(data,at+20),wide_pair(data,at+12)) {return false}
         if next==0 {return true}
         at+=next/2
     }
@@ -97,7 +106,7 @@ priv fn portable_listing(dir:str,stop:u64,mut out:DirectoryData) needs {Win} {
         if list_name(name) && (flags & (REPARSE|6))==0 {
             let id=get_id(join_path(dir,name),(flags & DIRECTORY)!=0)
             let bytes=pair(read_u32_at(data,16),read_u32_at(data,14))
-            if !append_file(mut out,name,flags,id,bytes,wide_pair(data,10)) {return}
+            if !append_file(mut out,move name,flags,id,bytes,wide_pair(data,10)) {return}
         }
         if Win.next_file(h,mut data)==0 {
             if Win.last_error()!=18 {out.error=FOLDER_UNREADABLE}
@@ -194,7 +203,7 @@ priv fn unpack_item(mut work:DirectoryJob) -> bool {
     let modified=std.bytes.load_u64_le(work.packet,p+31)
     let name=std.text.from_utf8_slice(work.packet[p+ENTRY_HDR..p+ENTRY_HDR+n]) ?? ""
     if !list_name(name) {return false}
-    let folded=std.text.ascii_lower_str(name)
+    let folded=folded_name(name)
     work.partial.rows.push(Entry {name,folded,dir,id,bytes,modified})
     work.pos+=ENTRY_HDR+n
     true
