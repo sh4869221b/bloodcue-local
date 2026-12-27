@@ -108,7 +108,8 @@ try {
                           'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
                           'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok','movie-filter-selection-and-restore-ok',
                           'virtual-folder-50000-rows-ok','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
-                          'staged-past-ui-cancel-ok','past-publish-cache-heatmap-ok','past-limit-intact-ok',
+                          'legacy-scoreless-guest-cache-ok','protected-history-signed-score-ok',
+                          'staged-past-ui-cancel-ok','past-publish-cache-heatmap-ok','past-three-pages-at-300s-ok','past-limit-intact-ok',
                           'cache-reader-waited-for-zero-ok','cache-drain-on-switch-and-close-ok',
                           'cache-offline-publication-stopped-ok',
                           'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {

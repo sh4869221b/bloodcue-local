@@ -5,7 +5,7 @@ priv fn past_work(input:PastPayload,stop:u64) -> PastResponse needs {Win} {
 }
 
 priv fn fake_page() -> str {
-    r#"{"targets":"[{\"id\":\"105\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"105\",\"fork\":\"main\",\"commentCount\":2,\"comments\":[{\"body\":\"一件目\",\"vposMs\":710,\"id\":\"new_1\",\"postedAt\":\"2021-01-01T00:00:00Z\",\"userId\":\"11899172\",\"commands\":[\"big\",\"red\"]},{\"body\":\"二件目\",\"vposMs\":350,\"id\":\"new_2\",\"postedAt\":\"2020-01-01T00:00:00Z\",\"userId\":\"11899172\"}]}]}}"}"#
+    r#"{"targets":"[{\"id\":\"105\",\"fork\":\"main\"}]","page":"{\"meta\":{\"status\":200},\"data\":{\"threads\":[{\"id\":\"105\",\"fork\":\"main\",\"commentCount\":2,\"comments\":[{\"body\":\"一件目\",\"vposMs\":710,\"id\":\"new_1\",\"score\":-4800,\"postedAt\":\"2021-01-01T00:00:00Z\",\"userId\":\"11899172\",\"commands\":[\"big\",\"red\"]},{\"body\":\"二件目\",\"vposMs\":350,\"id\":\"new_2\",\"score\":0,\"postedAt\":\"2020-01-01T00:00:00Z\",\"userId\":\"11899172\"}]}]}}"}"#
 }
 priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe} {
     let signing=signer(profile)
@@ -18,6 +18,17 @@ priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe}
     let cached=cache_read(profile,"sm9",false,signing)
     if !cached.data.ok || cached.data.rows.len()!=1 || cached.data.rows[0].body!="現行コメント" {return false}
     log("probe=stored-guest-valid")
+    // Pre-score v1 bytes, authenticated independently of the current row
+    // encoder. A missing value must neither invalidate nor hide this row.
+    let old=r#"[{"ms":200,"body":"legacy","mode":0,"size":26,"rgb":16777215,"invisible":false,"poster":"","origin":"","posted":0,"main":false,"order":0}]"#
+    let stamp=mac(signing,"guest/v1/sm99001",old)
+    let prior="{\"version\":1,\"video\":\"sm99001\",\"history\":false,\"rows\":$old,\"tag\":\"$stamp\"}"
+    let path=join_path(join_path(profile,"comments"),"sm99001.json")
+    if !atomic_write(path,prior,.Create) {return false}
+    let legacy=cache_read(profile,"sm99001",false,signing)
+    if !legacy.data.ok || legacy.data.rows.len()!=1 || legacy.data.rows[0].score is .Some(_) ||
+        bloodcue.shared_ng_hidden(legacy.data.rows[0],3) || legacy.doc.raw!=prior {return false}
+    log("probe=legacy-scoreless-guest-cache-ok")
     let .Some(proof)=protect_login(SessionValue {value:PROBE_LOGIN,expires:0},login_binding(profile)) else {return false}
     let begin=PastPayload {action:.Base,profile:profile.clone(),video:"sm9",rows:rows.clone(),need:100,archive:.Some(proof.clone())}
     let base=past_work(begin,0)
@@ -44,6 +55,9 @@ priv fn probe_comment_data(profile:str) -> bool needs {Win,Callbacks,std.Unsafe}
     let history=read_archive(profile,"sm9",proof,signing)
     if !history.data.ok || history.data.rows.len()!=3 || !std.enc.is_lower_hex(history.doc.raw) ||
         !cache_read(profile,"sm9",true,signing).data.missing {return false}
+    if history.data.rows[0].score!=.Some(0) || history.data.rows[1].score!=.Some(-4800) ||
+        history.data.rows[2].score is .Some(_) || !bloodcue.shared_ng_hidden(history.data.rows[1],2) {return false}
+    log("probe=protected-history-signed-score-ok")
     let .Some(other)=protect_login(SessionValue {value:"other",expires:0},login_binding(profile)) else {return false}
     if !read_archive(profile,"sm9",other,signing).data.missing {return false}
     if past_work(publish,0).error!=HISTORY_FAILED {return false}
