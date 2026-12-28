@@ -59,7 +59,14 @@ priv struct RemovalCase {
 @derive(Copy, Eq)
 priv enum RemovalMethod { Recycle, DeleteFiles }
 
+// An OS thread handle may be reused. Keep the UI's logical identity local
+// to the owning job, independent of the selected row and of the handle.
+@derive(Copy, Eq)
+priv struct RemovalStep { review: u64, index: u64 }
+
 priv struct Removal {
+    review: u64 = 0
+    pending: Option<RemovalStep> = .None
     method: Option<RemovalMethod> = .None
     top: u64 = 0
     phase: RemovalPhase = .Review
@@ -195,45 +202,87 @@ priv fn begin_remove(mut app: App, method: RemovalMethod) needs { Win } {
     review_removal(mut app, method, move batch)
 }
 
+priv fn show_removal(mut current: Removal, method: RemovalMethod, move batch: Removal,
+                     path: str, active: Identity) -> bool {
+    if current.method is .Some(_) || current.pending is .Some(_) || current.job.thread != 0 { return false }
+    if batch.items.len() == 0 || (batch.folders != 0 && method is .DeleteFiles) { return false }
+    for row in batch.items {
+        if !matches_command(row.target.action, method) { return false }
+        if affects_movie(row.target, path, active) { batch.player = true }
+    }
+    batch.review = current.review + 1
+    batch.method = .Some(method)
+    current = move batch
+    true
+}
+
 priv fn review_removal(mut app: App, method: RemovalMethod, move batch: Removal) needs { Win } {
     if app.s.focus != LIBRARY || app.m.pending != "" || app.m.collection.removal.method is .Some(_) { return }
-    if batch.items.len() == 0 || (batch.folders != 0 && method is .DeleteFiles) { return }
-    let current = if app.m.media != "" { playback_path(app) } else { "" }
-    for row in batch.items {
-        if !matches_command(row.target.action, method) { return }
-        if affects_movie(row.target, current, app.m.active_id) { batch.player = true }
+    let path = if app.m.media != "" { playback_path(app) } else { "" }
+    let active = app.m.active_id
+    if show_removal(mut app.m.collection.removal, method, move batch, path, active) { focus_player(mut app, CANCEL) }
+}
+
+@derive(Copy, Eq)
+priv enum RemovalEffect { Ignore, Start, Abort, Dismiss }
+
+priv fn removal_input(mut batch: Removal, id: u64) -> RemovalEffect {
+    if batch.method is .None { return .Ignore }
+    if batch.phase is .Working | .Stopping {
+        if id != CANCEL { return .Ignore }
+        batch.phase = .Stopping
+        return .Abort
     }
-    batch.method = .Some(method)
-    app.m.collection.removal = move batch
-    focus_player(mut app, CANCEL)
+    if batch.phase is .Review && id == ACCEPT && batch.items.len() > 0 {
+        batch.phase = .Working
+        batch.top = 0
+        return .Start
+    }
+    if id != CANCEL { return .Ignore }
+    let review = batch.review
+    batch = Removal { review }
+    .Dismiss
 }
 
 priv fn confirm_remove(mut app: App, id: u64) needs { Win } {
-    if app.m.collection.removal.method is .None { return }
-    match app.m.collection.removal.phase {
-        .Working | .Stopping => {
-            if id == CANCEL {
-                app.m.collection.removal.phase = .Stopping
-                let abort = app.m.collection.removal.gate.abort
-                if abort != 0 { let _ = Win.signal(abort) }
-                app.s.dirty = true
-            }
-            return
+    match removal_input(mut app.m.collection.removal, id) {
+        .Ignore => {}
+        .Start => focus_player(mut app, CANCEL)
+        .Abort => {
+            let abort = app.m.collection.removal.gate.abort
+            if abort != 0 { let _ = Win.signal(abort) }
+            app.s.dirty = true
         }
-        .Review => {
-            if id == ACCEPT && app.m.collection.removal.items.len() > 0 {
-                app.m.collection.removal.phase = .Working
-                app.m.collection.removal.top = 0
-                focus_player(mut app, CANCEL)
-                return
-            }
-        }
-        .Finished => {}
+        .Dismiss => focus_player(mut app, LIBRARY)
     }
-    if id == CANCEL {
-        app.m.collection.removal = Removal {}
-        focus_player(mut app, LIBRARY)
+}
+
+priv fn reserve_removal(mut batch: Removal) -> Option<RemovalStep> {
+    let .Some(method) = batch.method else { return .None }
+    if !(batch.phase is .Working) || batch.pending is .Some(_) || batch.index >= batch.items.len() { return .None }
+    if !matches_command(batch.items[batch.index].target.action, method) {
+        batch.phase = .Stopping
+        return .None
     }
+    batch.pending = .Some(RemovalStep { review: batch.review, index: batch.index })
+    batch.pending
+}
+
+priv fn receive_removal(mut batch: Removal, step: RemovalStep, reply: RemoveReply) {
+    if batch.pending != .Some(step) || step.index != batch.index || step.review != batch.review { return }
+    batch.pending = .None
+    record_remove(mut batch, reply)
+}
+
+priv fn removal_finished(mut batch: Removal) -> bool {
+    if batch.pending is .Some(_) || !(batch.phase is .Working | .Stopping) { return false }
+    if batch.phase is .Stopping {
+        while batch.index < batch.items.len() { record_remove(mut batch, .Failed(.Cancelled)) }
+    }
+    if batch.index < batch.items.len() { return false }
+    batch.phase = .Finished
+    batch.top = 0
+    true
 }
 
 priv fn finish_removal(mut app:App) needs {Win} {
@@ -250,37 +299,32 @@ priv fn finish_removal(mut app:App) needs {Win} {
     app.m.lib.retained_dir=parent
     app.m.lib.retained_top=top
     app.m.lib.retained_cursor=pos
-    app.m.collection.removal.phase = .Finished
-    app.m.collection.removal.top=0
     focus_player(mut app,CANCEL)
     mark_dirty(mut app)
 }
 priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
-    let .Some(method) = app.m.collection.removal.method else { return }
+    if app.m.collection.removal.method is .None { return }
     if !(app.m.collection.removal.phase is .Working | .Stopping) { return }
     let n = app.m.collection.removal.items.len()
     if app.m.collection.removal.job.thread != 0 {
         if !ready_job(app.m.collection.removal.job) { service_release(mut app); return }
+        let .Some(step) = app.m.collection.removal.pending else { return }
         let result = collect(mut app.m.collection.removal.job, .Receive)
+        // A failed join retains both the owning slot and its release gate.
+        if app.m.collection.removal.job.thread != 0 { return }
         close_gate(mut app.m.collection.removal.gate)
-        let i = app.m.collection.removal.index
-        if i < n {
-            let reply = read_remove_reply(result, app.m.collection.removal.items[i].target.action)
-            record_remove(mut app.m.collection.removal, reply)
-        }
+        let reply = read_remove_reply(result, app.m.collection.removal.items[step.index].target.action)
+        receive_removal(mut app.m.collection.removal, step, reply)
         app.s.dirty = true
     }
-    if app.m.collection.removal.phase is .Stopping {
-        while app.m.collection.removal.index < n { record_remove(mut app.m.collection.removal, .Failed(.Cancelled)) }
-    }
-    if app.m.collection.removal.index >= n { finish_removal(mut app); return }
-    let index = app.m.collection.removal.index
+    if removal_finished(mut app.m.collection.removal) { finish_removal(mut app); return }
+    let .Some(step) = reserve_removal(mut app.m.collection.removal) else { return }
+    let index = step.index
     let item = app.m.collection.removal.items[index].target.clone()
-    if !matches_command(item.action, method) { app.m.collection.removal.phase = .Stopping; return }
     let gate = ReleaseGate {}
     let ready = try prepare_gate(app, item, mut gate)
     if ready is .Err(issue) {
-        record_remove(mut app.m.collection.removal, .Failed(issue))
+        receive_removal(mut app.m.collection.removal, step, .Failed(issue))
         app.s.dirty = true
         return
     }
@@ -291,7 +335,7 @@ priv fn service_remove(mut app: App) needs { Win, Callbacks, Com, std.Unsafe } {
     app.m.collection.removal.job = submit(Callbacks.removal_fn().raw(), std.json.encode(order))
     if app.m.collection.removal.job.thread == 0 {
         close_gate(mut app.m.collection.removal.gate)
-        record_remove(mut app.m.collection.removal, .Failed(.Start))
+        receive_removal(mut app.m.collection.removal, step, .Failed(.Start))
     }
     app.m.collection.removal.top = std.num.min(index, last_top(n, confirmation_rows(app.s.height)))
     app.s.dirty = true

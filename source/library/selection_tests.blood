@@ -328,3 +328,95 @@ test "selection IDs survive mixed sorting filtering and range changes" (seed: u6
         check_selected_ids(lib, ids)
     }
 }
+
+test "removal confirmations retain their targets across retries and delayed replies" (seed: u64, mut t: std.Tape) {
+    let lib = Library { prefs: PanelPrefs { folder: r"D:\確認" }, dir_id: Identity { index: 90 } }
+    let count = t.uint_span(4, 8)
+    for i in 0..count {
+        lib.rows.push(Entry { name: if i == 0 { "資料" } else { "動画$i.mp4" },
+            dir: i == 0, id: Identity { index: i + 101 }, bytes: t.pick(3) })
+    }
+    rebuild_library(mut lib, "", "")
+    let batch = Removal {}
+    let delayed: Vec<RemovalStep> = []
+    for round in 0..6u64 {
+        let folders = round == 2 || (round == 0 && t.pick(2) == 1)
+        let method = if folders || (round + seed % 2) % 2 == 0 { RemovalMethod.Recycle } else { RemovalMethod.DeleteFiles }
+        let first = if folders { 0u64 } else { 1u64 }
+        let last = t.uint_span(first + 1, count - 1)
+        select_row(mut lib, first, .Only)
+        select_row(mut lib, last, .Range)
+        let ids: Vec<u64> = []
+        let actions: Vec<RemovalAction> = []
+        for j in first..last + 1 {
+            let row = at(lib, j)
+            ids.push(row.id.index)
+            actions.push(if row.dir { RemovalAction.RecycleFolder }
+                else if method == .DeleteFiles { RemovalAction.DeleteFile } else { RemovalAction.RecycleFile })
+        }
+        if folders {
+            assert context_remove(lib, first, .DeleteFiles, Identity {}).items.len() == 0
+            assert materialize_remove(lib, .Recycle, Identity {}).items.len() == 0
+        }
+        let proposal = context_remove(lib, first, method, Identity {})
+        assert show_removal(mut batch, method, move proposal, "", Identity {})
+        assert batch.items.len() == ids.len() && reserve_removal(mut batch) is .None
+        select_row(mut lib, t.pick(count), .Only)
+        sort_library(mut lib, SortOrder { column: .Size, descending: t.pick(2) == 0 })
+        let replacement = context_remove(lib, 1, .Recycle, Identity {})
+        assert !show_removal(mut batch, .Recycle, move replacement, "", Identity {})
+        for i in 0..ids.len() {
+            let target = batch.items[i].target
+            assert target.id.index == ids[i] && target.action == actions[i] && target.folder.index == 90
+        }
+        if round == 0 {
+            assert removal_input(mut batch, CANCEL) == .Dismiss
+            assert removal_input(mut batch, ACCEPT) == .Ignore && reserve_removal(mut batch) is .None
+            continue
+        }
+        assert removal_input(mut batch, ACCEPT) == .Start && removal_input(mut batch, ACCEPT) == .Ignore
+        if round == 5 {
+            assert removal_input(mut batch, CANCEL) == .Abort
+            assert reserve_removal(mut batch) is .None && removal_finished(mut batch)
+            assert batch.cancelled == ids.len() && batch.success == 0 && batch.failed == 0
+            assert removal_input(mut batch, CANCEL) == .Dismiss
+            continue
+        }
+        let stop = if round == 3 { t.pick(ids.len() - 1) } else { ids.len() }
+        let committed = seed % 2 == 0 && stop < ids.len()
+        let succeeded = 0u64
+        let failed = 0u64
+        for i in 0..ids.len() {
+            let step = reserve_removal(mut batch).get()?
+            assert step.index == i && batch.items[i].target.id.index == ids[i]
+            assert batch.items[i].target.action == actions[i]
+            if i == stop { assert removal_input(mut batch, CANCEL) == .Abort }
+            for old in delayed {
+                receive_removal(mut batch, old, .Completed(actions[i]))
+                assert batch.index == i && batch.pending == .Some(step)
+            }
+            for _ in 0..t.uint_span(1, 4) {
+                assert reserve_removal(mut batch) is .None && !removal_finished(mut batch)
+                select_row(mut lib, t.pick(count), .Toggle)
+            }
+            // A cancellation can race a successful commit. Honor the
+            // joined worker once and cancel every undispatched item.
+            let reply: RemoveReply = if i == stop && !committed { .Failed(.Cancelled) }
+                else if i != stop && t.pick(4) == 0 { failed += 1; .Failed(.Changed) }
+                else { succeeded += 1; .Completed(actions[i]) }
+            receive_removal(mut batch, step, read_remove_reply(std.json.encode(reply), actions[i]))
+            delayed.push(step)
+            receive_removal(mut batch, step, .Completed(actions[i]))
+            assert batch.index == i + 1 && batch.items[i].reply == .Some(reply)
+            assert batch.success == succeeded && batch.failed == failed && batch.pending is .None
+            if i == stop { break }
+        }
+        assert removal_finished(mut batch) && batch.phase is .Finished
+        let cancelled_from = if committed { stop + 1 } else { stop }
+        assert batch.cancelled == ids.len() - cancelled_from && batch.index == ids.len()
+        for i in cancelled_from..ids.len() { assert batch.items[i].reply == .Some(.Failed(.Cancelled)) }
+        assert !removal_finished(mut batch) && reserve_removal(mut batch) is .None
+        assert removal_input(mut batch, ACCEPT) == .Ignore
+        assert removal_input(mut batch, CANCEL) == .Dismiss && batch.method is .None
+    }
+}
