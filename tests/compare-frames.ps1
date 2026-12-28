@@ -14,7 +14,9 @@ $trial = Join-Path ([IO.Path]::GetTempPath()) ('BloodCueFrames-' + [guid]::NewGu
 [void][IO.Directory]::CreateDirectory((Join-Path $trial 'dist'))
 [void][IO.Directory]::CreateDirectory((Join-Path $trial 'tests'))
 Copy-Item -LiteralPath (Join-Path $root 'testdata') -Recurse -Destination $trial
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native-probe.ps1') -Destination (Join-Path $trial 'tests')
+# Only the reference uses its own marker list. The candidate has already
+# passed the full current suite and supplied both frames for this comparison.
+Copy-Item -LiteralPath (Join-Path $root 'before/tests/native-probe.ps1') -Destination (Join-Path $trial 'tests')
 Copy-Item -LiteralPath (Join-Path $root 'dist/ReferenceProbe.exe') -Destination (Join-Path $trial 'dist/BloodCueLocalProbe.exe')
 Copy-Item -LiteralPath (Join-Path $root 'dist/BloodCue-Local-win-x64.zip') -Destination (Join-Path $trial 'dist')
 & (Join-Path $trial 'tests/native-probe.ps1') -Sha256 $Reference -ZipSha256 $Archive -SaveFrames
