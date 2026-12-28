@@ -229,3 +229,102 @@ test "directory rows reuse original lowercase names without changing filters, or
     sort_library(mut lib, SortOrder {column:.Modified, descending:true})
     assert at(lib,0).name == "日本語 sm9.mp4" && at(lib,1).name == "日本語 SM9.MP4"
 }
+
+priv fn check_selected_ids(lib: Library, ids: Set<u64>) {
+    let visible: Set<u64> = Set.new()
+    for i in lib.visible { assert visible.insert(lib.rows[i].id.index) }
+    let files = true
+    for row in lib.rows {
+        // Fixture movies are MP4 and WebM. Derive membership without
+        // using the production sort key or extension predicate.
+        let movie = row.name.ends_with(".mp4") || row.name.ends_with(".WEBM")
+        let shown = (!lib.prefs.videos_only || row.dir || movie) &&
+            (lib.filter == "" || row.name.contains(lib.filter))
+        assert visible.contains(row.id.index) == shown
+        assert row.selected == ids.contains(row.id.index)
+        if row.selected {
+            assert shown
+            if row.dir { files = false }
+        }
+    }
+    assert lib.count == ids.len()
+    let batch = materialize_remove(lib, .Recycle, Identity {})
+    assert batch.items.len() == (if files { ids.len() } else { 0u64 })
+    for item in batch.items { assert ids.contains(item.target.id.index) }
+    if lib.visible.len() == 0 {
+        assert lib.top == 0 && lib.anchor == 0 && lib.cursor == 0 && ids.len() == 0
+    } else {
+        assert lib.cursor < lib.visible.len() && lib.anchor < lib.visible.len()
+    }
+}
+
+test "selection IDs survive mixed sorting filtering and range changes" (seed: u64, mut t: std.Tape) {
+    let lib = Library { loaded: true, page: 3 }
+    let names = ["猫.mp4", "猫.mp4", "犬.WEBM", "猫.comments.json", "日記.txt", "動画", "犬.mp4"]
+    for i in 0..names.len() {
+        let name = names[i].clone()
+        let bytes = if i < 2 { 800u64 } else { t.uint_span(798, 802) }
+        lib.rows.push(Entry { folded: std.text.ascii_lower_str(name), name: move name,
+            id: Identity { index: 101 + (i + seed % 7) % 7 }, dir: i == 5, bytes, modified: t.pick(3) })
+    }
+    rebuild_library(mut lib, "", "")
+    let ids: Set<u64> = Set.new()
+    let cursor = 0u64
+    let anchor = 0u64
+    let modes = [Selection.Only, .Range, .Toggle, .Cursor, .AddRange]
+    let steps: Vec<u64> = [0, 1, 2, 5, 4, 6, 7, 8, 9, 10, 7, 3, 1]
+    for _ in 0..16u64 { steps.push(t.pick(11)) }
+    for op in steps {
+        let n = lib.visible.len()
+        if op < modes.len() {
+            let mode = modes[op]
+            let pos = if n == 0 { 0u64 } else { t.pick(n) }
+            if n > 0 {
+                cursor = pos
+                let id = at(lib, pos).id.index
+                if mode is .Only | .Toggle | .Cursor { anchor = pos }
+                if mode is .Only | .Range { ids = Set.new() }
+                if mode is .Toggle {
+                    if ids.contains(id) { let _ = ids.remove(id) }
+                    else { let _ = ids.insert(id) }
+                } else if !(mode is .Cursor) {
+                    for j in std.num.min(anchor, pos)..std.num.max(anchor, pos) + 1 {
+                        let _ = ids.insert(at(lib, j).id.index)
+                    }
+                }
+            }
+            select_row(mut lib, pos, mode)
+        } else if op == 8 {
+            for i in lib.visible { let _ = ids.insert(lib.rows[i].id.index) }
+            select_all(mut lib)
+        } else {
+            let focus = if cursor < n { at(lib, cursor).name.clone() } else { "" }
+            if op == 5 {
+                sort_library(mut lib, SortOrder { column: sort_column(t.pick(3)).get()?, descending: t.pick(2) == 1 })
+            } else if op == 7 {
+                toggle_movies(mut lib)
+            } else {
+                lib.filter = if op == 6 { "猫" } else if op == 9 { "該当なし" } else { "" }
+                rebuild_library(mut lib, "", "")
+            }
+            // Selection is keyed by ID. Viewport restoration, in contrast,
+            // uses the last visible matching name, even with duplicate names.
+            let next: Set<u64> = Set.new()
+            let found: Option<u64> = .None
+            let selected = 0u64
+            for j in 0..lib.visible.len() {
+                let row = at(lib, j)
+                if ids.contains(row.id.index) { let _ = next.insert(row.id.index); selected = j }
+                if row.name == focus { found = .Some(j) }
+            }
+            ids = move next
+            if op == 7 && lib.visible.len() > 0 && found is .None {
+                cursor = if ids.len() == 1 { selected } else { std.num.min(cursor, lib.visible.len() - 1) }
+            } else if op == 5 || op == 7 { cursor = found.unwrap_or(0) }
+            else { cursor = 0 }
+            anchor = cursor
+        }
+        assert lib.cursor == cursor && lib.anchor == anchor
+        check_selected_ids(lib, ids)
+    }
+}
