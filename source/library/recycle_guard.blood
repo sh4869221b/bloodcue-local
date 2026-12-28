@@ -50,6 +50,13 @@ priv fn shell_parents(pins:[u64],dir:str) -> bool needs {Win} {
     true
 }
 
+// Hidden and system attributes are not exclusions here. In particular
+// an unrepresentable name must stop inspection even if the list hid it.
+priv fn inspected_name(row: DirectoryRecord) -> str fails { RemovalFailure } {
+    if (row.flags & REPARSE) != 0 { fail .UnsafeTree }
+    std.utf16.utf16_to_utf8_strict(row.name) ?? fail .UnsafeTree
+}
+
 // Enumerate the pinned directory itself. Do not reuse the filtered library:
 // hidden and system children, including junctions, must be checked too.
 // This function never removes a child. The entire tree is one Shell item.
@@ -70,28 +77,18 @@ priv fn inspect_tree(path: str, expected: Identity, abort: u64) needs { Win } fa
             if error == 18 { return }
             fail file_error(error)
         }
-        // FILE_ID_BOTH_DIR_INFO offsets are in bytes, the buffer in WCHARs.
         let pos=0u64
         loop {
             if cancelled(abort) {fail .Cancelled}
-            if pos+52>data.len() {fail .UnsafeTree}
-            let next=read_u32_at(data,pos).to_u64()
-            let bytes=read_u32_at(data,pos+30).to_u64()
-            if bytes==0 || bytes%2!=0 || bytes>510 || pos+52+bytes/2>data.len() ||
-                (next!=0 && (next%8!=0 || next<104+bytes || pos+next/2+52>data.len())) {fail .UnsafeTree}
-            let flags=read_u32_at(data,pos+28)
-            if (flags & REPARSE)!=0 {fail .UnsafeTree}
-            let name=std.utf16.utf16_to_utf8_strict(data[pos+52..pos+52+bytes/2]) ?? fail .UnsafeTree
+            let row=directory_record(data,pos,expected.volume) ?? fail .UnsafeTree
+            let name=inspected_name(row)?
             if name!="." && name!=".." {
                 let child=join_path(path,name)
                 if !list_name(name) || !bin_path(child) {fail .UnsafeTree}
-                if (flags & DIRECTORY)!=0 {
-                    let id=Identity {volume:expected.volume,index:wide_pair(data,pos+48),created:wide_pair(data,pos+4)}
-                    inspect_tree(child, id, abort)?
-                }
+                if (row.flags & DIRECTORY)!=0 {inspect_tree(child, row.id, abort)?}
             }
-            if next==0 {break}
-            pos+=next/2
+            let .Some(next)=row.next else {break}
+            pos=next
         }
     }
 }
