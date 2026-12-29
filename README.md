@@ -1,10 +1,10 @@
 # BloodCue Local
 
-[**Windows x64 v0.2.7**](https://github.com/sh4869221b/bloodcue-local/releases/tag/v0.2.7) ・ [更新内容](docs/releases/v0.2.7.md) ・ [Windows CI](https://github.com/sh4869221b/bloodcue-local/actions/workflows/windows.yml) ・ [機能対照表](docs/PARITY.md) ・ [ビルド](docs/BUILD.md)
+[**Windows x64 v0.2.8**](https://github.com/sh4869221b/bloodcue-local/releases/tag/v0.2.8) ・ [更新内容](docs/releases/v0.2.8.md) ・ [Windows CI](https://github.com/sh4869221b/bloodcue-local/actions/workflows/windows.yml) ・ [機能対照表](docs/PARITY.md) ・ [ビルド](docs/BUILD.md)
 
 手元の動画とニコニコのコメントを一緒に再生する Windows x64 プレイヤーです。以前の **Niconeon Blood** の履歴とタグをこのリポジトリで引き継ぎます。
 
-![Local で合成動画と弾幕を再生する画面](https://raw.githubusercontent.com/sh4869221b/bloodcue-core/50ddae82eeaaf89316f737bb210dd396694e4c66/docs/screenshots/local-library.png)
+![Local で合成動画と弾幕を再生する画面](https://raw.githubusercontent.com/sh4869221b/bloodcue-core/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/screenshots/local-library.png)
 
 `Ctrl+O` で動画を選ぶか、ファイルやフォルダーをドロップします。左の一覧は検索、並び替え、列幅、サムネイル表示を変更できます。動画の隣の `本編.comments.json` を優先します。`Ctrl+L` で一覧、`C` で弾幕表示を切り替えます。
 
@@ -24,11 +24,11 @@
 
 ## インストール
 
-[配布ページ](https://github.com/sh4869221b/bloodcue-local/releases/tag/v0.2.7) の `BloodCue-Local-win-x64.zip` と `SHA256SUMS.txt` を照合して新しいフォルダーに展開します。[Scoop バケット](https://github.com/sh4869221b/scoop-bucket) に登録後は `scoop install sh4869221b/bloodcue-local` でも導入できます。旧 Niconeon Blood は先に終了します。旧版のデータを削除する必要はありません。
+[配布ページ](https://github.com/sh4869221b/bloodcue-local/releases/tag/v0.2.8) の `BloodCue-Local-win-x64.zip` と `SHA256SUMS.txt` を照合して新しいフォルダーに展開します。[Scoop バケット](https://github.com/sh4869221b/scoop-bucket) に登録後は `scoop install sh4869221b/bloodcue-local` でも導入できます。旧 Niconeon Blood は先に終了します。旧版のデータを削除する必要はありません。
 
 実行ファイルは未署名です。Windows 10 / 11 x64、AVX2、Media Foundation、Direct3D 11 と音声出力を使います。WebView2 は利用者が明示的に公式ログインを開いたときだけ必要です。認証済みセッションの再利用には Windows のユーザー保護を使用します。
 
-[検証範囲](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/docs/VERIFICATION.md) を確認し、別の検証用フォルダーへ展開します。PowerShell で次を実行すると、既存の保存先を使わずに 16 秒の合成デモを試せます。あらかじめ音量を下げてください。
+[検証範囲](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/VERIFICATION.md) を確認し、別の検証用フォルダーへ展開します。PowerShell で次を実行すると、既存の保存先を使わずに 16 秒の合成デモを試せます。あらかじめ音量を下げてください。
 
 ~~~powershell
 $trial = Join-Path $env:LOCALAPPDATA ('BloodCue-Trial-Local-' + [guid]::NewGuid().ToString('N'))
@@ -37,6 +37,6 @@ $trial = Join-Path $env:LOCALAPPDATA ('BloodCue-Trial-Local-' + [guid]::NewGuid(
 
 ## 開発
 
-[BloodCue Core](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/README.md) のコミット `50ddae82eeaaf89316f737bb210dd396694e4c66` をサブモジュールとして固定しています。両製品が共通の再生経路、音程保持、UI、テーマ、コメント管理と認証処理を使います。Blood 0.0.26 と Zig 0.14.1 でビルドします。実環境でのログイン、実配信・過去コメント、聴感、IME、実際のごみ箱の動作は自動検査の保証外です。
+[BloodCue Core](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/README.md) のコミット `befef994bc160a3e8c0f43e5fb63c2d083abc12d` をサブモジュールとして固定しています。両製品が共通の再生経路、音程保持、UI、テーマ、コメント管理と認証処理を使います。Blood 0.0.26 と Zig 0.14.1 でビルドします。実環境でのログイン、実配信・過去コメント、聴感、IME、実際のごみ箱の動作は自動検査の保証外です。
 
-[操作ガイド](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/GUIDE.md) · [設計](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/docs/BLOOD.md) · [性能測定・比較手順](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/docs/PERFORMANCE.md) · [実機確認票](https://github.com/sh4869221b/bloodcue-core/blob/50ddae82eeaaf89316f737bb210dd396694e4c66/docs/NUCBOX.md) · [利用条件](LICENSE.md) · [第三者表記](NOTICES.md) · [BloodCue Stream](https://github.com/sh4869221b/bloodcue-stream)
+[操作ガイド](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/GUIDE.md) · [設計](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/BLOOD.md) · [性能測定・比較手順](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/PERFORMANCE.md) · [実機確認票](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/NUCBOX.md) · [利用条件](LICENSE.md) · [第三者表記](NOTICES.md) · [BloodCue Stream](https://github.com/sh4869221b/bloodcue-stream)
