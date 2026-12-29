@@ -24,6 +24,7 @@ priv fn sample_batch(start:u64) -> Vec<u16> {
 
 priv fn product_sample(name:str) -> str {
     if name=="pixels" {return check_pixels()}
+    if name=="folder-wire" {return folder_wire_sample()}
     if name!="listing" {return ""}
     let first=sample_batch(0)
     let second=sample_batch(256)
@@ -37,6 +38,37 @@ priv fn product_sample(name:str) -> str {
         sum+=data.packed+data.rows[j].id.index
     }
     sample_result(name,count,span.end(),sum)
+}
+// The worker reply has a different record layout from FILE_ID_BOTH_DIR_INFO.
+priv fn folder_wire_sample() -> str {
+    let wire=std.bytes.Bytes.new()
+    wire.push_byte(2)
+    put_identity(mut wire,Identity {volume:7,index:1,created:123})
+    wire.push_u32_le(512)
+    for i in 0..512u64 {
+        let name=row_name(i)
+        if i%5==0 {name=name.replace(".mp4"," [HD].MP4")}
+        wire.push_byte(0)
+        wire.push_u16_le(name.len().to_u16())
+        put_identity(mut wire,Identity {volume:7,index:i+2,created:456})
+        wire.push_u64_le(i*1000)
+        wire.push_u64_le(123456+i)
+        wire.push_str(name)
+    }
+    let packet=std.bytes.Bytes.into_vec(move wire)
+    let count=48u64
+    let jobs:Vec<DirectoryJob>=[]
+    for i in 0..count {jobs.push(DirectoryJob {packet:packet.clone()})}
+    let sum=0u64
+    let span=std.perf.Span.begin()
+    for i in 0..count {
+        if !begin_unpack(mut jobs[i]) {let _=span.end();return ""}
+        while !unpack_step(mut jobs[i]) {}
+        if jobs[i].partial.error!="" || jobs[i].partial.rows.len()!=512 {let _=span.end();return ""}
+        let row=jobs[i].partial.rows[i]
+        sum+=row.id.index+row.name.len()+row.bytes+row.modified
+    }
+    sample_result("folder-wire",count,span.end(),sum)
 }
 priv fn check_pixels() -> str {
     let s=Software {width:256,height:512,stride:256}
