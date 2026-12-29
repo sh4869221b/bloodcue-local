@@ -27,6 +27,7 @@ priv struct DirectoryJob {
     since:u64=0
     packet:Vec<u8>=[]
     pos:u64=0
+    count:u64=0
     partial:DirectoryData=DirectoryData {}
     order: SortOrder = SortOrder { column: .Name, descending: false }
 }
@@ -166,9 +167,19 @@ priv fn put_identity(mut wire:std.bytes.Bytes,id:Identity) {
     wire.push_u64_le(id.index)
     wire.push_u64_le(id.created)
 }
-priv fn wire_id(buf:[u8],i:u64) -> Identity {
-    Identity {volume:std.bytes.load_u32_le(buf,i),index:std.bytes.load_u64_le(buf,i+4),
-        created:std.bytes.load_u64_le(buf,i+12)}
+priv fn wire_id(mut reader:std.bytes.Reader) -> Option<Identity> {
+    let volume=reader.u32_le()?
+    let index=reader.u64_le()?
+    let created=reader.u64_le()?
+    .Some(Identity {volume,index,created})
+}
+priv fn put_entry(mut wire:std.bytes.Bytes,row:Entry) {
+    wire.push_byte(if row.dir {1u8} else {0u8})
+    wire.push_u16_le(row.name.len().to_u16())
+    put_identity(mut wire,row.id)
+    wire.push_u64_le(row.bytes)
+    wire.push_u64_le(row.modified)
+    wire.push_str(row.name)
 }
 priv fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
     let wire=std.bytes.Bytes.with_capacity(data.packed)
@@ -184,12 +195,7 @@ priv fn encode_directory(data:DirectoryData,stop:u64) -> Vec<u8> needs {Win} {
     for row in data.rows {
         if count%256==0 && cancelled(stop) {return []}
         count+=1
-        wire.push_byte(if row.dir {1u8} else {0u8})
-        wire.push_u16_le(row.name.len().to_u16())
-        put_identity(mut wire,row.id)
-        wire.push_u64_le(row.bytes)
-        wire.push_u64_le(row.modified)
-        wire.push_str(row.name)
+        put_entry(mut wire,row)
     }
     if wire.len()!=data.packed {return []}
     std.bytes.Bytes.into_vec(move wire)
@@ -210,41 +216,51 @@ priv fn begin_unpack(mut work:DirectoryJob) -> bool {
         work.partial.error=std.text.from_utf8_slice(work.packet[1..work.packet.len()]) ?? FOLDER_UNREADABLE
         return false
     }
-    if work.packet.len()<FOLDER_HDR || work.packet[0]<1 || work.packet[0]>2 {return false}
-    let n=std.bytes.load_u32_le(work.packet,21).to_u64()
-    if n>ROW_ID || FOLDER_HDR+n*(ENTRY_HDR+1)>work.packet.len() {return false}
-    work.partial=DirectoryData {dir:wire_id(work.packet,1),fast:work.packet[0]==2,
-        rows:Vec.with_capacity<Entry>(n)}
-    work.pos=FOLDER_HDR
+    let reader=std.bytes.Reader.new(work.packet)
+    let kind=reader.u8() ?? return false
+    if kind<1 || kind>2 {return false}
+    let dir=wire_id(mut reader) ?? return false
+    let n=(reader.u32_le() ?? return false).to_u64()
+    if n>ROW_ID || n*(ENTRY_HDR+1)>reader.remaining() {return false}
+    work.pos=reader.pos()
+    work.count=n
+    work.partial=DirectoryData {dir,fast:kind==2,rows:Vec.with_capacity<Entry>(n)}
     true
 }
 priv fn unpack_item(mut work:DirectoryJob) -> bool {
-    let p=work.pos
-    if p+ENTRY_HDR>work.packet.len() {return false}
-    let n=std.bytes.load_u16_le(work.packet,p+1).to_u64()
-    if n==0 || n>1024 || p+ENTRY_HDR+n>work.packet.len() || work.packet[p]>1 {return false}
-    let dir=work.packet[p]!=0
-    let id=wire_id(work.packet,p+3)
-    let bytes=std.bytes.load_u64_le(work.packet,p+23)
-    let modified=std.bytes.load_u64_le(work.packet,p+31)
-    let name=std.text.from_utf8_slice(work.packet[p+ENTRY_HDR..p+ENTRY_HDR+n]) ?? ""
+    let reader=std.bytes.Reader.new(work.packet)
+    if reader.seek(work.pos) is .None {return false}
+    let kind=reader.u8() ?? return false
+    let n=(reader.u16_le() ?? return false).to_u64()
+    if kind>1 || n==0 || n>1024 {return false}
+    let id=wire_id(mut reader) ?? return false
+    let bytes=reader.u64_le() ?? return false
+    let modified=reader.u64_le() ?? return false
+    let raw=reader.take(n) ?? return false
+    let name=std.text.from_utf8_slice(raw) ?? return false
     if !list_name(name) {return false}
     let folded=folded_name(name)
-    work.partial.rows.push(Entry {name,folded,dir,id,bytes,modified})
-    work.pos+=ENTRY_HDR+n
+    work.pos=reader.pos()
+    work.partial.rows.push(Entry {name,folded,dir:kind!=0,id,bytes,modified})
     true
 }
-priv fn unpack_step(mut work:DirectoryJob) -> bool {
-    let now=std.perf.now_ns()
-    let n=std.bytes.load_u32_le(work.packet,21).to_u64()
-    while work.partial.rows.len()<n {
+priv fn unpack_batch(mut work:DirectoryJob) -> bool {
+    let end=std.num.min(work.count,work.partial.rows.len()+128)
+    while work.partial.rows.len()<end {
         if !unpack_item(mut work) {
             work.partial.error=FOLDER_UNREADABLE
             return true
         }
-        if work.partial.rows.len()%128==0 && std.perf.now_ns()-now>2000000 {return false}
     }
+    if end<work.count {return false}
     if work.pos!=work.packet.len() {work.partial.error=FOLDER_UNREADABLE}
+    true
+}
+priv fn unpack_step(mut work:DirectoryJob) -> bool {
+    let now=std.perf.now_ns()
+    while !unpack_batch(mut work) {
+        if std.perf.now_ns()-now>2000000 {return false}
+    }
     true
 }
 
@@ -342,6 +358,52 @@ test "partial folder records are never published or treated as a selected file" 
     data.partial.error=FOLDER_CHANGED
     publish_directory(mut lib, mut data.partial, data.order)
     assert lib.error==FOLDER_CHANGED && lib.rows.len()==0 && !lib.loading
+}
+
+test "directory packets round trip without publishing truncated or trailing rows" (seed:u64,mut tape:std.Tape) {
+    let count=tape.uint_span(2,8)+if seed%8==0 {128u64} else {0u64}
+    let expected:Vec<Entry>=[]
+    let parent=Identity {volume:std.u32.MAX,index:std.u64.MAX,created:seed}
+    let wire=std.bytes.Bytes.new()
+    let fast=seed%2==0
+    wire.push_byte(if fast {2u8} else {1u8})
+    put_identity(mut wire,parent)
+    wire.push_u32_le(count.to_u32())
+    for i in 0..count {
+        let length=tape.uint_span(1,40)
+        let stem=std.text.repeat("猫A",length)
+        let name=if i==0 {"$stem-$i.MP4"} else {"$stem-$i.mp4"}
+        let row=Entry {name,dir:i%2==0,id:Identity {volume:i.to_u32(),index:i+1,created:std.u64.MAX-i},
+            folded:folded_name(name),bytes:std.u64.MAX-i,modified:tape.uint_span(0,100000)}
+        put_entry(mut wire,row)
+        expected.push(move row)
+    }
+    let packet=std.bytes.Bytes.into_vec(move wire)
+    let work=DirectoryJob {packet:packet.clone()}
+    assert begin_unpack(mut work)
+    if count>128 {
+        assert !unpack_batch(mut work) && work.partial.rows.len()==128
+    }
+    while !unpack_batch(mut work) {}
+    assert work.partial.error=="" && work.partial.fast==fast && same_id(work.partial.dir,parent)
+    assert work.partial.rows.len()==count
+    for i in 0..count {
+        let row=work.partial.rows[i]
+        let original=expected[i]
+        assert row.name==original.name && row.folded==original.folded && row.dir==original.dir
+        assert same_id(row.id,original.id) && row.bytes==original.bytes && row.modified==original.modified
+    }
+    for trailing in [false,true] {
+        let damaged=DirectoryJob {packet:packet.clone()}
+        if trailing {damaged.packet.push(0)} else {damaged.packet.truncate(damaged.packet.len()-1)}
+        assert begin_unpack(mut damaged)
+        while !unpack_batch(mut damaged) {}
+        assert damaged.partial.error==FOLDER_UNREADABLE
+        if !trailing {assert damaged.partial.rows.len()==count-1}
+        let lib=Library {loaded:false,loading:true}
+        publish_directory(mut lib,mut damaged.partial,damaged.order)
+        assert lib.rows.len()==0 && lib.visible.len()==0 && lib.error==FOLDER_UNREADABLE
+    }
 }
 
 test "directory record bounds are checked before adding offsets or slicing names" {
