@@ -1,0 +1,10 @@
+namespace player
+
+priv fn trial_source(mut app:App,_changed:bool) needs {Win} {
+    app.m.active_id=get_id(app.m.media,false)
+}
+priv fn trial_resume(app:App) -> u64 needs {Win} {
+    let doc=open_doc(app.m.panel_store.path,app.m.panel_store.limit)
+    let prefs=load_panel(mut doc)
+    if doc.writable && prefs.last_path==app.m.media {prefs.last_time} else {0u64}
+}

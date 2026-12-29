@@ -38,13 +38,15 @@ priv fn service_source(mut app:App) needs {Win,Callbacks,Com,std.Unsafe} {
     service_directory(mut app)
 }
 
-priv fn save_source(mut app:App) needs {Win} {
+priv fn capture_source(mut app:App) -> str needs {Win} {
     snapshot_library(mut app.m.lib)
     if app.m.media!="" && !app.m.demo {
         app.m.lib.prefs.last_path=app.m.media.clone()
         app.m.lib.prefs.last_id=app.m.active_id
         app.m.lib.prefs.last_time=if app.p.t.state == .Ended {0u64} else {app.p.t.media}
     }
+    // Local's resume data is already part of the panel document.
+    ""
 }
 
 priv fn show_collection(mut app:App) needs {Win} {
