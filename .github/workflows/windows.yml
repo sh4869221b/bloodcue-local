@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  FRAME_REFERENCE_REVISION: 33d8e38bed3ea6cb5b24dffe02eecc2c59dac37f # v0.2.2
+  FRAME_REFERENCE_REVISION: 5570ba6f0bffe34ae03664d5a783c5a1e1ebc7d0 # v0.2.8
 
 concurrency:
   group: bloodcue-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
@@ -54,7 +54,7 @@ jobs:
           fi
           python3 bloodcue-core/tests/perf/motion.py dist/daily-motion.mp4
           echo "sha256=$(sha256sum dist/daily-motion.mp4 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Check out the matching v0.2.2 frame probe and Core
+      - name: Check out the matching v0.2.8 frame probe and Core
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,10 +66,9 @@ jobs:
         id: baseline
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         run: |
-          # Use the same opt-in diagnostic entry in the two probes. The
-          # reference application's sources and its Core pin stay pristine.
-          cp bloodcue-core/tests/shared/daily_probe.blood before/tests/native/
-          cp tests/native/entry.blood before/tests/native/
+          # v0.2.8 already includes the daily entry and the current watch icons.
+          # Keep the separate stock ZIP playback baseline in daily.py.
+          test "$(git -C before rev-parse HEAD:bloodcue-core)" = befef994bc160a3e8c0f43e5fb63c2d083abc12d
           # Load the historical checkout's verified toolchain for this probe only.
           reference_env="$(mktemp)"
           GITHUB_ENV="$reference_env" before/bloodcue-core/tools/ci-toolchain.sh
