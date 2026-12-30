@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  FRAME_REFERENCE_REVISION: 33d8e38bed3ea6cb5b24dffe02eecc2c59dac37f # v0.2.2
+  FRAME_REFERENCE_REVISION: 5570ba6f0bffe34ae03664d5a783c5a1e1ebc7d0 # v0.2.8
 
 concurrency:
   group: bloodcue-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
@@ -54,7 +54,7 @@ jobs:
           fi
           python3 bloodcue-core/tests/perf/motion.py dist/daily-motion.mp4
           echo "sha256=$(sha256sum dist/daily-motion.mp4 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Check out the matching v0.2.2 frame probe and Core
+      - name: Check out the matching v0.2.8 frame probe and Core
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,10 +66,9 @@ jobs:
         id: baseline
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         run: |
-          # Use the same opt-in diagnostic entry in the two probes. The
-          # reference application's sources and its Core pin stay pristine.
-          cp bloodcue-core/tests/shared/daily_probe.blood before/tests/native/
-          cp tests/native/entry.blood before/tests/native/
+          # v0.2.8 already includes the daily entry and the current watch icons.
+          # Keep the separate stock ZIP playback baseline in daily.py.
+          test "$(git -C before rev-parse HEAD:bloodcue-core)" = befef994bc160a3e8c0f43e5fb63c2d083abc12d
           # Load the historical checkout's verified toolchain for this probe only.
           reference_env="$(mktemp)"
           GITHUB_ENV="$reference_env" before/bloodcue-core/tools/ci-toolchain.sh
@@ -170,8 +169,12 @@ jobs:
           python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256
           --software --seek --motion dist/daily-motion.mp4 $env:MOTION
           --probes dist/ReferenceProbe.exe $env:OLD dist/BloodCueLocalProbe.exe $env:NEW
-      - name: Retain only the Windows-tested distribution for the main commit
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Verify the tested ZIP for main or a same-repository comparison
+        id: verified
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(github.event.pull_request.body, '[daily-performance]'))
         shell: pwsh
         env:
           SHA256: ${{ needs.build.outputs.archive }}
@@ -183,11 +186,11 @@ jobs:
           }
           [IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), "$env:SHA256  $file`n", [Text.Encoding]::ASCII)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.verified.outcome == 'success'
         with:
-          name: local-windows-${{ github.sha }}
+          name: local-${{ github.event_name == 'pull_request' && 'diagnostics' || 'windows' }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             dist/BloodCue-Local-win-x64.zip
             dist/SHA256SUMS.txt
-          retention-days: 1
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 1 }}
           if-no-files-found: error
