@@ -133,3 +133,5 @@ priv fn open_service_item(mut app:App,route:browse.Route,_title:str,_offset:u64)
 }
 priv fn source_overview(_m:Model,_id:str) -> Option<browse.Page> {.None}
 priv fn open_overview_link(mut _app:App,_r:browse.Route) {}
+// Like description links, related works in Local only offer a URL copy.
+priv fn open_related_video(mut _app:App,_work:browse.Work,_details:bool) {}
