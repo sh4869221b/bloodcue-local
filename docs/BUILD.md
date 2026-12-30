@@ -1,6 +1,6 @@
 # BloodCue Local をビルドする
 
-Windows x64 が対象です。Linux x86-64 から Blood 0.0.27 と Zig 0.14.1 でクロスビルドします。Docker や Go は不要です。必要なツールと照合値は [対応する Core のビルドガイド](https://github.com/sh4869221b/bloodcue-core/blob/67aec5750d50d0e24fa10006fb3bf08970f66d8e/docs/BUILD.md) にあります。
+Windows x64 が対象です。Linux x86-64 から Blood 0.0.27 と Zig 0.14.1 でクロスビルドします。Docker や Go は不要です。必要なツールと照合値は [対応する Core のビルドガイド](https://github.com/sh4869221b/bloodcue-core/blob/71f33796d6732ebb2631bcba75f493e640ab3f52/docs/BUILD.md) にあります。
 
 ~~~bash
 set -euo pipefail
@@ -18,7 +18,7 @@ bloodcue-core/tools/ci-player.sh
 sha256sum dist/BloodCueLocalProbe.exe
 ~~~
 
-`dist/BloodCue-Local-win-x64.zip` が通常の入口を持つ未署名の配布用ファイルです。`dist/BloodCueLocalProbe.exe` は検査専用です。既存クローンでサブモジュールがない場合は `git submodule update --init` を実行します。Core の固定コミットは `67aec5750d50d0e24fa10006fb3bf08970f66d8e` です。`--remote` を使うと別のコミットになり、照合が失敗する場合があります。
+`dist/BloodCue-Local-win-x64.zip` が通常の入口を持つ未署名の配布用ファイルです。`dist/BloodCueLocalProbe.exe` は検査専用です。既存クローンでサブモジュールがない場合は `git submodule update --init` を実行します。Core の固定コミットは `71f33796d6732ebb2631bcba75f493e640ab3f52` です。`--remote` を使うと別のコミットになり、照合が失敗する場合があります。
 
 ## Windows 検査
 
@@ -33,10 +33,10 @@ $ErrorActionPreference = 'Stop'
 
 Local のファイル操作はテストが生成した一時ディレクトリ内の使い捨てファイルだけで検査します。実アカウントを使う必要はありません。音声出力のある実機では 2 行目のプローブに `-RequireVoice` を指定できます。
 
-PR で 1080p60 の 1 倍・2 倍を配布版と比較する手順と、[NUCBOX での確認方法](https://github.com/sh4869221b/bloodcue-core/blob/67aec5750d50d0e24fa10006fb3bf08970f66d8e/docs/PERFORMANCE.md#nucbox) は Core の [性能測定記録](https://github.com/sh4869221b/bloodcue-core/blob/67aec5750d50d0e24fa10006fb3bf08970f66d8e/docs/PERFORMANCE.md) を参照してください。
+PR で 1080p60 の 1 倍・2 倍を配布版と比較する手順と、[NUCBOX での確認方法](https://github.com/sh4869221b/bloodcue-core/blob/71f33796d6732ebb2631bcba75f493e640ab3f52/docs/PERFORMANCE.md#nucbox) は Core の [性能測定記録](https://github.com/sh4869221b/bloodcue-core/blob/71f33796d6732ebb2631bcba75f493e640ab3f52/docs/PERFORMANCE.md) を参照してください。
 
 画面と描画処理は、視聴状態アイコンを導入した v0.2.8 の検査用 EXE と比較します。100% と 150% の画像はそれぞれ完全一致を確認します。通常版 ZIP の再生比較は引き続き v0.2.2 が基準です。
 
 同じリポジトリの PR で `[daily-performance]` を指定した場合、全検査を通過した通常版の ZIP と SHA256SUMS.txt を `local-diagnostics-<PR の head SHA>` として 7 日間保存します。比較用の実行ファイルや追加のテスト動画は含みません。
 
-Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/67aec5750d50d0e24fa10006fb3bf08970f66d8e/docs/NUCBOX.md) を使います。main の Windows ジョブは通常版の検査成功後に `local-windows-<commit>` を 1 日間保存します。公開するときは対象の main と Core の CI 成功、レビュー、バージョンと既存タグを確認します。検査済みの ZIP と SHA256SUMS.txt のみを取り出し、アプリと Core のコミットおよび SHA-256 を再確認します。main と同一のコミットに未使用の版タグを作成し、その版のリリースノート（[v0.2.9 の例](releases/v0.2.9.md)）とこの 2 ファイルを GitHub Release に使います。公開時に再ビルドしません。Scoop は公開後に別途更新します。
+Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/71f33796d6732ebb2631bcba75f493e640ab3f52/docs/NUCBOX.md) を使います。main の Windows ジョブは通常版の検査成功後に `local-windows-<commit>` を 1 日間保存します。公開するときは対象の main と Core の CI 成功、レビュー、バージョンと既存タグを確認します。検査済みの ZIP と SHA256SUMS.txt のみを取り出し、アプリと Core のコミットおよび SHA-256 を再確認します。main と同一のコミットに未使用の版タグを作成し、その版のリリースノート（[v0.2.9 の例](releases/v0.2.9.md)）とこの 2 ファイルを GitHub Release に使います。公開時に再ビルドしません。Scoop は公開後に別途更新します。
