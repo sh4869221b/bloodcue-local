@@ -1,6 +1,6 @@
 # Local の機能と共通仕様
 
-[機能対照表の全文](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/PARITY.md) は実際に固定した Core と同じコミットです。Niconeon と Desktop MyGo の各挙動、採用した契約と異なる理由をまとめています。[実装の担当範囲](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/BLOOD.md) と [関連 Issue](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/docs/ISSUES.md) も参照してください。
+[機能対照表の全文](https://github.com/sh4869221b/bloodcue-core/blob/2893f4c15eec23301dc690b8d7c46c608b801cbf/docs/PARITY.md) は実際に固定した Core と同じコミットです。Niconeon と Desktop MyGo の各挙動、採用した契約と異なる理由をまとめています。[実装の担当範囲](https://github.com/sh4869221b/bloodcue-core/blob/2893f4c15eec23301dc690b8d7c46c608b801cbf/docs/BLOOD.md) と [関連 Issue](https://github.com/sh4869221b/bloodcue-core/blob/2893f4c15eec23301dc690b8d7c46c608b801cbf/docs/ISSUES.md) も参照してください。
 
 | 操作 | 両アプリの動作 |
 | --- | --- |
@@ -14,4 +14,4 @@
 
 Local は同名コメントを優先し、破損を自動通信で隠しません。右クリックのごみ箱移動はフォルダーを含む複数選択も扱います。Delete と Shift+Delete はファイルだけを対象に別々に確認します。ごみ箱が利用できないときに完全削除に切り替えません。
 
-両アプリとも [共通検査](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/tests/shared/contract.blood) と [認証の境界検査](https://github.com/sh4869221b/bloodcue-core/blob/befef994bc160a3e8c0f43e5fb63c2d083abc12d/tests/official-page.test.mjs) を実行します。
+両アプリとも [共通検査](https://github.com/sh4869221b/bloodcue-core/blob/2893f4c15eec23301dc690b8d7c46c608b801cbf/tests/shared/contract.blood) と [認証の境界検査](https://github.com/sh4869221b/bloodcue-core/blob/2893f4c15eec23301dc690b8d7c46c608b801cbf/tests/official-page.test.mjs) を実行します。
