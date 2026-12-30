@@ -56,7 +56,7 @@ jobs:
           echo "sha256=$(sha256sum dist/daily-motion.mp4 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Check AVC profiles, framing, reference pictures and B-frame order in Blood
         if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        run: python3 bloodcue-core/tests/perf/avc.py dist/daily-motion.mp4
+        run: python3 bloodcue-core/tests/perf/avc.py dist/daily-motion.mp4 --unsupported dist/nonflat.mp4
       - name: Check out the matching v0.2.2 frame probe and Core
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -89,6 +89,7 @@ jobs:
             dist/BloodCue-Local-win-x64.zip
             dist/BloodCueLocalProbe.exe
             dist/daily-motion.mp4
+            dist/nonflat.mp4
             dist/ReferenceProbe.exe
           if-no-files-found: error
           retention-days: 1
