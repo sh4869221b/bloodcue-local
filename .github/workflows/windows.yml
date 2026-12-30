@@ -170,6 +170,13 @@ jobs:
           python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256
           --software --seek --motion dist/daily-motion.mp4 $env:MOTION
           --probes dist/ReferenceProbe.exe $env:OLD dist/BloodCueLocalProbe.exe $env:NEW
+      - name: Check HD playback, pitch and seeks against an independent synthetic PCM clock
+        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
+        shell: pwsh
+        env:
+          PROBE: ${{ needs.build.outputs.probe }}
+          MOTION: ${{ needs.build.outputs.motion }}
+        run: python bloodcue-core/tests/renderer_pcm.py Local $env:PROBE $env:MOTION
       - name: Repeat settings move and resize with D3D12 and a 1x to 2x audio transition
         if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
         shell: pwsh
