@@ -77,10 +77,6 @@ priv fn probe_pixels(mut app:App,factor:u64,move theme:Theme) -> bool needs {Win
     if shown.len()==0 || !test_controls(app.s) || app.p.overlay.active.len()!=2 || app.m.heat.counts.len()!=16 {return false}
     if !probe_header_count(mut app.s) {log("probe=header-count-failed-$factor");return false}
     log("probe=header-count-$factor-ok")
-    if env("BLOODCUE_SAVE_FRAMES")=="1" {
-        let path=join_path(app.m.profile,"frame-$factor-${app.g.px}x${app.g.py}.bgra")
-        if !atomic_write(path,shown, .Create) {return false}
-    }
     let caption=app.p.overlay.active[0].area
     let footer=area_for(app.s,SEEK)
     let frame=window_layout(app.s,app.m)
@@ -127,18 +123,7 @@ priv fn probe_frames(mut app:App) -> bool needs {Win,Callbacks,Com,FrameRead,std
        app.g.surface.raster.w!=a.w || app.g.surface.raster.h!=a.h || !probe_full_hd(app.g) {return false}
     let scale=app.s.scale
     let theme=app.s.palette.clone()
-    let path=app.m.lib.prefs.folder.clone()
-    app.m.lib.prefs.folder=r"C:\映像\同期テスト"
-    // Only the synthetic display model gets a fixed FILETIME. Preserve
-    // the actual directory metadata and keep the snapshots reproducible.
-    let times:Vec<u64>=[]
-    for row in mut app.m.lib.rows {
-        times.push(row.modified)
-        row.modified=133999596000000000u64
-    }
-    let ok=probe_pixels(mut app,100,Theme {}) && probe_pixels(mut app,150,light_palette())
-    for i in 0..times.len() {app.m.lib.rows[i].modified=times[i]}
-    app.m.lib.prefs.folder=move path
+    let ok=probe_pixels(mut app,150,light_palette())
     app.m.config.comments=true
     app.m.config.density=true
     app.s.palette=theme

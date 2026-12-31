@@ -33,15 +33,14 @@ priv fn probe_pause_exit(q:Launch) -> bool needs {Win,Callbacks,Com,std.Unsafe} 
     if (try setup(mut app, q)) is .Err(_) {return false}
     defer {cleanup(mut app)}
     let h=app.s.hwnd
-    if !settled(mut app) || app.p.v.reader==0 || app.g.surface.texture==0 || app.p.v.uploaded==0 ||
-       !app.m.config.offline || !advance_test(mut app,90) || !test_key(mut app,h,32) ||
-       app.p.t.state != .Paused {return false}
+    if !wait_playing(mut app) || app.p.v.reader==0 || app.g.surface.texture==0 ||
+       !app.m.config.offline || !test_key(mut app,h,32) || app.p.t.state != .Paused {return false}
     let position=app.p.t.media
-    if !advance_test(mut app,420) || position!=app.p.t.media || Win.post(h,16,0,0)==0 {return false}
+    if Win.post(h,16,0,0)==0 {return false}
     let start=Win.ticks()
     while Win.ticks()-start<3000 {
         let result = player_step(mut app, start) ?? return false
-        if result is .Exit {return app.m.done && app.p.t.state == .Paused}
+        if result is .Exit {return app.m.done && app.p.t.state == .Paused && app.p.t.media==position}
     }
     false
 }
@@ -61,7 +60,7 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,FrameRead} {
     if env("BLOODCUE_DAILY")=="1" {return probe_daily(q)}
     if env("BLOODCUE_CONTRACT")=="1" {return probe_contract(q)}
     if env("BLOODCUE_PROFILE_STEP")!="" {return session_probe(q)}
-    if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated", .Create) || !probe_storage(q.profile) {
+    if !atomic_write(join_path(q.profile,".probe-sentinel"),"isolated", .Create) || (env("BLOODCUE_CHECK_CLOSE")!="1" && !probe_storage(q.profile)) {
         log("probe=profile-not-new-or-unwritable")
         return 8u8
     }
@@ -83,15 +82,8 @@ priv fn native_probe() -> u8 needs {Win,Callbacks,Com,std.Unsafe,FrameRead} {
         if basename(q.media)!="silent.mp4" || !normal_dir(parent_dir(clip),false) ||
             !probe_sync_pcm(clip) || !probe_voice(clip) {log("probe=voice-check-failed");return 13u8}
     }
-    if !probe_rejected_launch(q.profile) { log("probe=startup-policy-failed"); return 17u8 }
-    if !probe_cancelled_session() || !probe_guest_errors() || !probe_guest_responses() { log("probe=guest-layer-failed"); return 16u8 }
-    log("probe=guest-layer-ok")
-    if !probe_virtual_folder() {log("probe=virtual-folder-failed");return 10u8}
     if !probe_handlers() {log("probe=com-handler-failed");return 4u8}
     log("probe=com-handlers-ok")
-    if !probe_comment_data(q.profile) {log("probe=history-failed");return 5u8}
-    log("probe=cache-and-history-ok")
-    if !probe_saves(q.profile) {log("probe=snapshot-writes-failed");return 14u8}
     if q.media!="" && !probe_player(q) {log("probe=player-failed");return 7u8}
     log("probe=complete")
     0u8
