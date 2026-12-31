@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  FRAME_REFERENCE_REVISION: 5570ba6f0bffe34ae03664d5a783c5a1e1ebc7d0 # v0.2.8
-
 concurrency:
   group: bloodcue-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
@@ -27,102 +24,70 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           submodules: true
-      - name: Check the generated profiles and workflow handoff against this checkout
-        run: /usr/bin/python3 bloodcue-core/tools/ci_contracts.py Local
+      - name: Check the pin, generated preferences and artifact handoff
+        run: |
+          python3 bloodcue-core/tools/pin.py
+          /usr/bin/python3 bloodcue-core/tools/ci_contracts.py Local
+      - name: Check the offline login page boundary
+        run: BLOODCUE_PRODUCT=Local node --test bloodcue-core/tests/official-page.test.mjs
+      - name: Check Measure.ps1 with deterministic child traces
+        run: pwsh -NoProfile -NonInteractive -File tests/measure.test.ps1
 
   build:
     name: Build Local and verify the pinned Core
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     outputs:
       artifact: ${{ steps.store.outputs.artifact-id }}
       archive: ${{ steps.player.outputs.sha256 }}
       probe: ${{ steps.player.outputs.probe }}
       core: ${{ steps.player.outputs.core }}
-      motion: ${{ steps.motion.outputs.sha256 }}
-      reference: ${{ steps.baseline.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           submodules: true
-      - name: Review Core pin
-        run: |
-          git rev-parse HEAD
-          git ls-tree HEAD bloodcue-core
-          python3 bloodcue-core/tools/pin.py
-      - name: Install verified build tools
-        uses: ./bloodcue-core/tools/ci-setup
-      - name: Test, cross-build and inspect the Windows ZIP
+      - uses: ./bloodcue-core/tools/ci-setup
+      - name: Check and test the staged player, cross-build and inspect the ZIP
         id: player
-        run: bloodcue-core/tools/ci-player.sh
-      - name: Generate and verify one moving 1080p60 input for the comparison
-        id: motion
-        env:
-          EXPERIMENT: ${{ github.head_ref == 'experiment/d3d12-present' }}
-        if: github.event_name == 'pull_request' && (github.head_ref == 'experiment/d3d12-present' || contains(github.event.pull_request.body, '[daily-performance]'))
-        run: |
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-          args=()
-          if [[ "$EXPERIMENT" == 'true' ]]; then args+=(--fixed); fi
-          python3 bloodcue-core/tests/perf/motion.py dist/daily-motion.mp4 "${args[@]}"
-          echo "sha256=$(sha256sum dist/daily-motion.mp4 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Check AVC profiles, framing, reference pictures and B-frame order in Blood
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        run: python3 bloodcue-core/tests/perf/avc.py dist/daily-motion.mp4 --unsupported dist/nonflat.mp4
-      - name: Check out the matching v0.2.8 frame probe and Core
-        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.FRAME_REFERENCE_REVISION }}
-          path: before
-          persist-credentials: false
-          submodules: true
-      - name: Build the pinned frame reference
-        id: baseline
-        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
-        run: |
-          # v0.2.8 already includes the daily entry and the current watch icons.
-          # Keep the separate stock ZIP playback baseline in daily.py.
-          test "$(git -C before rev-parse HEAD:bloodcue-core)" = befef994bc160a3e8c0f43e5fb63c2d083abc12d
-          # Verify the reference Blood, its notices and the same pinned Zig archive.
-          (cd before && ../bloodcue-core/tools/ci-toolchain.sh --reference)
-          cp before/rebuild-*/BloodCueLocalProbe.exe dist/ReferenceProbe.exe
-          echo "sha256=$(sha256sum dist/ReferenceProbe.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - name: Pass the exact synthetic test inputs to Windows
+        run: bloodcue-core/tools/ci-player.sh --actions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: store
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: local-x64-test-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             dist/BloodCue-Local-win-x64.zip
             dist/BloodCueLocalProbe.exe
-            dist/daily-motion.mp4
-            dist/nonflat.mp4
-            dist/ReferenceProbe.exe
-          if-no-files-found: error
           retention-days: 1
+          if-no-files-found: error
 
-  windows:
-    name: Local Windows (${{ matrix.suite }})
-    runs-on: windows-latest
+  native:
+    name: Local Windows entry, shared controls and session tests
     needs: [contracts, build]
-    timeout-minutes: 23
-    strategy:
-      # A second UI process on the same desktop can steal focus or affect timing.
-      # The renderer experiment needs its original single desktop and frame files.
-      fail-fast: false
-      matrix:
-        suite: >-
-          ${{ fromJSON(
-            (github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present') && '["All"]' ||
-            (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')) &&
-            '["Package","Playback","Session","Daily"]' || '["Package","Playback","Session"]') }}
+    if: ${{ always() }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      RETAIN: >-
+        ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+             contains(github.event.pull_request.body, '[windows-artifact]')) }}
     steps:
+      - name: Require every Linux check before testing the distribution
+        if: always()
+        id: prerequisites
+        shell: pwsh
+        env:
+          CI_STATUS: ${{ job.status }}
+          CONTRACTS: ${{ needs.contracts.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          if ($env:CI_STATUS -eq 'cancelled') { throw 'Workflow cancelled' }
+          foreach ($check in 'contracts','build') {
+            $result = [Environment]::GetEnvironmentVariable($check.ToUpperInvariant())
+            if ($result -cne 'success') { throw "Required job $check returned '$result'" }
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -146,233 +111,60 @@ jobs:
               $env:CORE_COMMIT -cne (git -C bloodcue-core rev-parse HEAD)) {
             throw 'Pinned Core checkout does not match the build'
           }
-      - name: Start the extracted Windows ZIP with synthetic media
-        if: matrix.suite == 'Package' || matrix.suite == 'All'
+      - name: Start the extracted Windows ZIP and seek in both directions
+        id: packaged
         shell: pwsh
         env:
+          SHA256: ${{ needs.build.outputs.archive }}
+        run: ./bloodcue-core/tests/windows-smoke.ps1 -Sha256 $env:SHA256
+      - name: Check Win32, UI Automation, graphics recovery, storage and login
+        id: shared
+        shell: pwsh
+        env:
+          PROBE: ${{ needs.build.outputs.probe }}
+        run: ./bloodcue-core/tests/family-probe.ps1 -Product Local -Sha256 $env:PROBE
+      - name: Check file identity, Explorer, rendered pixels, PCM and window teardown
+        id: product
+        shell: pwsh
+        env:
+          PROBE: ${{ needs.build.outputs.probe }}
+        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE
+      - name: Require all Windows tests and verify the distribution before retention
+        id: verified
+        if: always()
+        shell: pwsh
+        env:
+          CI_STATUS: ${{ job.status }}
+          PASSED: >-
+            ${{ steps.prerequisites.outcome == 'success' && steps.packaged.outcome == 'success' &&
+                steps.shared.outcome == 'success' && steps.product.outcome == 'success' }}
           SHA256: ${{ needs.build.outputs.archive }}
         run: |
-          ./bloodcue-core/tests/windows-smoke.ps1 -Sha256 $env:SHA256
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath dist/BloodCue-Local-win-x64.zip).Hash -ne $env:SHA256) {
-            throw 'The ZIP changed during playback'
+          if ($env:CI_STATUS -eq 'cancelled') { throw 'Workflow cancelled' }
+          if ($env:PASSED -cne 'true') { throw 'Missing or failed required check' }
+          if ($env:RETAIN -cne 'true') { return }
+          $file = 'BloodCue-Local-win-x64.zip'
+          if ($env:SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+              (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$file").Hash -ne $env:SHA256) {
+            throw 'The Windows-tested archive differs from the Linux build.'
           }
-      - name: Run the common UI, authentication and source contracts
-        if: matrix.suite == 'Playback' || matrix.suite == 'Session' || matrix.suite == 'All'
-        shell: pwsh
-        env:
-          SUITE: ${{ matrix.suite }}
-          PROBE: ${{ needs.build.outputs.probe }}
-        run: ./bloodcue-core/tests/family-probe.ps1 -Product Local -Sha256 $env:PROBE -Suite $env:SUITE -SaveRendererFrames
-      - name: Test file selection, transfers, cancellation and restarts on temporary fixtures
-        if: matrix.suite == 'Session' || matrix.suite == 'All'
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-          PROBE: ${{ needs.build.outputs.probe }}
-        run: ./tests/native-probe.ps1 -Sha256 $env:PROBE -ZipSha256 $env:SHA256 -SaveFrames
-      - name: Store only synthetic frames
-        if: matrix.suite == 'Session' || matrix.suite == 'All'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          [IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), "$env:SHA256  $file`n", [Text.Encoding]::ASCII)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() && !cancelled() && env.RETAIN == 'true' && steps.verified.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
-          name: windows-frames-${{ github.run_id }}-${{ github.run_attempt }}
+          name: local-windows-${{ github.sha }}
           path: |
-            dist/frames/windows-100.png
-            dist/frames/windows-150.png
+            dist/BloodCue-Local-win-x64.zip
+            dist/SHA256SUMS.txt
           retention-days: 1
           if-no-files-found: error
-      - name: Check out the validator matching the reference probe
-        if: (matrix.suite == 'Session' || matrix.suite == 'All') && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Retain the requested review ZIP and checksum only
+        if: success() && !cancelled() && env.RETAIN == 'true' && steps.verified.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          ref: ${{ env.FRAME_REFERENCE_REVISION }}
-          path: before
-          persist-credentials: false
-          sparse-checkout: tests/native-probe.ps1
-          sparse-checkout-cone-mode: false
-      - name: Compare dark and light synthetic back buffers with the release
-        if: (matrix.suite == 'Session' || matrix.suite == 'All') && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
-        shell: pwsh
-        env:
-          BASELINE: ${{ needs.build.outputs.reference }}
-          SHA256: ${{ needs.build.outputs.archive }}
-        run: ./tests/compare-frames.ps1 -Reference $env:BASELINE -Archive $env:SHA256
-      - name: Compare offline 1080p60 playback with the verified release
-        if: (matrix.suite == 'Daily' || matrix.suite == 'All') && github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[daily-performance]')
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-          MOTION: ${{ needs.build.outputs.motion }}
-          OLD: ${{ needs.build.outputs.reference }}
-          NEW: ${{ needs.build.outputs.probe }}
-        run: >-
-          python bloodcue-core/tests/daily.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256
-          --software --seek --motion dist/daily-motion.mp4 $env:MOTION
-          --probes dist/ReferenceProbe.exe $env:OLD dist/BloodCueLocalProbe.exe $env:NEW
-      - name: Check HD playback, pitch and seeks against an independent synthetic PCM clock
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          PROBE: ${{ needs.build.outputs.probe }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: python bloodcue-core/tests/renderer_pcm.py Local $env:PROBE $env:MOTION
-      - name: Repeat settings move and resize with the D3D11 default and a 1x to 2x audio transition
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          PROBE: ${{ needs.build.outputs.probe }}
-        run: ./bloodcue-core/tests/family-probe.ps1 -Product Local -Sha256 $env:PROBE -ResizeTrials 3
-      - name: Exercise D3D11 at 1x and 2x with moving 1080p60 and CPU video
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: >-
-          python bloodcue-core/tests/renderer.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256
-          --software --motion dist/daily-motion.mp4 $env:MOTION
-
-      - name: Check native D3D12 Video selection or explicit unsupported-adapter recovery in the packaged player
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: >-
-          python bloodcue-core/tests/renderer.py Local dist/BloodCue-Local-win-x64.zip $env:SHA256
-          --check-native --motion dist/daily-motion.mp4 $env:MOTION
-      - name: Check the MP4 edit, seek boundaries and sequential NV12 reference without a graphics device
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          PROBE: ${{ needs.build.outputs.probe }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: >-
-          ./bloodcue-core/tests/native-video.ps1 -Product Local -ProbeSha256 $env:PROBE
-          -MotionSha256 $env:MOTION -OutputDirectory dist/timeline -TimelineOnly
-      - name: Validate the first D3D12 fence, both empty screens and bounded atlas and photo reads
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          PROBE: ${{ needs.build.outputs.probe }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: >-
-          ./bloodcue-core/tests/native-video.ps1 -Product Local -ProbeSha256 $env:PROBE
-          -MotionSha256 $env:MOTION -OutputDirectory dist/startup -StartupOnly -CheckAvailability -DebugLayer
-      - name: Launch the optional native pixel probe with a fresh profile and pinned synthetic inputs
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          PROBE: ${{ needs.build.outputs.probe }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: >-
-          ./bloodcue-core/tests/native-video.ps1 -Product Local -ProbeSha256 $env:PROBE
-          -MotionSha256 $env:MOTION -OutputDirectory dist/diagnostics -CheckAvailability
-      - name: Verify the experiment ZIP and moving input for the hardware comparison
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-          MOTION: ${{ needs.build.outputs.motion }}
-        run: |
-          $file = 'BloodCue-Local-win-x64.zip'
-          if ($env:SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
-              (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$file").Hash -ne $env:SHA256) {
-            throw 'The Windows-tested archive differs from the Linux build.'
-          }
-          [IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), "$env:SHA256  $file`n", [Text.Encoding]::ASCII)
-          if ($env:MOTION -cnotmatch '^[a-f0-9]{64}$' -or
-              (Get-FileHash -Algorithm SHA256 -LiteralPath dist/daily-motion.mp4).Hash -ne $env:MOTION) {
-            throw 'The moving fixture differs from the Linux build.'
-          }
-          Add-Content -LiteralPath dist/SHA256SUMS.txt -Value "$env:MOTION  daily-motion.mp4" -Encoding ascii
-
-      # Separate from the main distribution. No probe, account or profile data.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        with:
-          name: local-d3d12-windows-x64-${{ github.event.pull_request.head.sha }}
+          name: local-diagnostics-${{ github.event.pull_request.head.sha }}
           path: |
             dist/BloodCue-Local-win-x64.zip
             dist/SHA256SUMS.txt
-            dist/daily-motion.mp4
-            dist/frames/renderer-100.png
-            dist/frames/renderer-150.png
-            dist/frames/native-100.png
-            dist/frames/native-150.png
-            bloodcue-core/tests/renderer.py
-            bloodcue-core/tests/daily.py
-            bloodcue-core/testdata/hd60.mp4
-            bloodcue-core/docs/NUCBOX.md
-            bloodcue-core/docs/BLOOD.md
-            bloodcue-core/docs/BUILD.md
           retention-days: 7
-          if-no-files-found: error
-
-      # Hardware-only diagnostics are never included in the player ZIP.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'pull_request' && github.head_ref == 'experiment/d3d12-present'
-        with:
-          name: local-native-video-probe-${{ github.event.pull_request.head.sha }}
-          path: |
-            dist/BloodCueLocalProbe.exe
-            dist/daily-motion.mp4
-            bloodcue-core/tests/native-video.ps1
-            bloodcue-core/tests/save-synthetic-frames.ps1
-            bloodcue-core/tests/login-storage.ps1
-          retention-days: 7
-          if-no-files-found: error
-
-  # Keep the existing check name. A failed or missing dependency must fail
-  # this job too. Only the immutable input ID used above may become a distribution.
-  native:
-    name: Local Windows entry, shared controls and session tests
-    needs: [contracts, build, windows]
-    if: ${{ !cancelled() }}
-    runs-on: windows-latest
-    timeout-minutes: 5
-    env:
-      RETAIN: >-
-        ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-             contains(github.event.pull_request.body, '[daily-performance]')) }}
-    steps:
-      - name: Require every selected check to pass
-        shell: pwsh
-        env:
-          CONTRACTS: ${{ needs.contracts.result }}
-          BUILD: ${{ needs.build.result }}
-          WINDOWS_TESTS: ${{ needs.windows.result }}
-        run: |
-          if ($env:CONTRACTS -cne 'success' -or $env:BUILD -cne 'success' -or
-              $env:WINDOWS_TESTS -cne 'success') {
-            throw 'Incomplete Local verification'
-          }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: env.RETAIN == 'true'
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact }}
-          digest-mismatch: error
-          merge-multiple: true
-          path: dist
-      - name: Verify the Windows-tested distribution and write its checksum
-        id: verified
-        if: env.RETAIN == 'true'
-        shell: pwsh
-        env:
-          SHA256: ${{ needs.build.outputs.archive }}
-        run: |
-          $file = 'BloodCue-Local-win-x64.zip'
-          if ($env:SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
-              (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$file").Hash -ne $env:SHA256) {
-            throw 'The Windows-tested archive differs from the Linux build.'
-          }
-          [IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), "$env:SHA256  $file`n", [Text.Encoding]::ASCII)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.verified.outcome == 'success'
-        with:
-          name: local-${{ github.event_name == 'pull_request' && 'diagnostics' || 'windows' }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            dist/BloodCue-Local-win-x64.zip
-            dist/SHA256SUMS.txt
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 1 }}
           if-no-files-found: error

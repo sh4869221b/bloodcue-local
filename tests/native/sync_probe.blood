@@ -69,10 +69,10 @@ priv fn check_sync_clips(pcm:[u8],speed:u64) -> bool needs {Win} {
 priv fn probe_sync_pcm(path:str) -> bool needs {Win,Com,std.Unsafe} {
     let source=FixturePCM {}
     if !fixture_input(path,2,mut source) {log("probe=sync-decode-failed");return false}
-    for speed in [100u64,50u64,75u64,115u64,125u64,175u64,200u64] {
-        let pcm:Vec<u8>=[]
-        if !render_fixture(source,2,speed,mut pcm) || !check_sync_clips(pcm,speed) {return false}
-    }
-    log("probe=sync-pcm-112-pitches-and-rate-ok")
+    // Exercise the actual MF decoder and verify all 16 pulse frequencies
+    // after stretching. The VM already covers every supported rate.
+    let pcm:Vec<u8>=[]
+    if !render_fixture(source,2,200,mut pcm) || !check_sync_clips(pcm,200) {return false}
+    log("probe=sync-pcm-2x-ok")
     true
 }
