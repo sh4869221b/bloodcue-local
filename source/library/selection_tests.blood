@@ -199,8 +199,10 @@ test "folder sort choices round trip through all six v1 combinations" {
             let lib = Library {}
             sort_library(mut lib, order)
             let raw = std.json.encode(lib.prefs)
-            assert raw.contains("\"sort\":$code")
-            assert std.json.decode<PanelPrefs>(raw)?.descending == descending
+            std.test.assert_contains("saved folder sort", raw, "\"sort\":$code")
+            let saved = std.json.decode<PanelPrefs>(raw)?
+            assert saved.sort == code
+            assert saved.descending == descending
         }
     }
     assert !panel_valid(PanelPrefs { sort: 3 })

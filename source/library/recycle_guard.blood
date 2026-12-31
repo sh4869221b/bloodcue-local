@@ -6,7 +6,7 @@ priv const REMOVE_FLAGS:u32=0x02200000 // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
 priv fn bin_path(path:str) -> bool {
     if !local_absolute(path) || path.len()<=3 {return false}
     // UTF-8 bytes bound UTF-16 units. Leave room for the terminating NUL.
-    if path.len()>=260 && wide(path).len()>260 {return false}
+    if path.len()>=260 && std.text.utf16_count(path,.Some(260))>=260 {return false}
     // Reject invisible direction changes, line breaks and namespace aliases
     // before placing a path in a Shell operation.
     for c in path.chars() {
