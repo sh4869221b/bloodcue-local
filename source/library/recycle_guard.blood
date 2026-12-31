@@ -4,16 +4,18 @@ namespace player
 priv const REMOVE_FLAGS:u32=0x02200000 // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
 
 priv fn bin_path(path:str) -> bool {
-    if !local_absolute(path) || path.len()<=3 || wide(path).len()>260 {return false}
+    if !local_absolute(path) || path.len()<=3 {return false}
+    // UTF-8 bytes bound UTF-16 units. Leave room for the terminating NUL.
+    if path.len()>=260 && wide(path).len()>260 {return false}
     // Reject invisible direction changes, line breaks and namespace aliases
     // before placing a path in a Shell operation.
     for c in path.chars() {
         if (c>=127 && c<=159) || c==0xad || c==0x61c || (c>=0x200b && c<=0x200f) ||
             (c>=0x2028 && c<=0x202e) || (c>=0x2060 && c<=0x206f) || c==0xfeff {return false}
     }
-    for part in path[3..path.len()].clone().split("\\") {
-        let name=std.text.ascii_lower_str(part)
-        if name=="$$recycle.bin" || name=="recycler" || name.contains(".{") || part.trim()!=part {return false}
+    for part in path.split_views("\\") {
+        if std.text.eq_ignore_ascii_case(part,"$$recycle.bin") || std.text.eq_ignore_ascii_case(part,"recycler") ||
+            part.contains(".{") || part.trim_view()!=part {return false}
     }
     true
 }
@@ -94,6 +96,11 @@ priv fn inspect_tree(path: str, expected: Identity, abort: u64) needs { Win } fa
 }
 test "recycle names exclude shell aliases, invisible controls, relative names and siblings" {
     assert bin_path(r"D:\動画\作品 第12話")
+    assert bin_path("D:\\動画\\Recyclers\\$$Recycle.Bin.mp4")
+    assert !bin_path(r"D:\動画\rEcYcLeR\映画") && !bin_path("D:\\動画\\$$rEcYcLe.BiN")
+    assert !bin_path(r"D:\動画\ 本編\1.mp4") && !bin_path(r"D:\動画\本編 \1.mp4")
+    let limit="C:\\${std.text.repeat("🎞",128)}"
+    assert bin_path(limit) && !bin_path("${limit}a")
     assert !bin_path(r"D:\動画\..\別") && !bin_path("C:\\$$Recycle.Bin\\data")
     assert !bin_path(r"D:\素材\仮.{ID}") && !bin_path("C:\\a\u{202e}mp4")
     assert !bin_path(r"D:\ folder\a.mp4") && !bin_path("C:\\${std.text.repeat("あ",257)}")
