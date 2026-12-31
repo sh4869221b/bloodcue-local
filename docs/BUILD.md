@@ -51,4 +51,4 @@ $ErrorActionPreference = 'Stop'
 
 同じリポジトリの PR 本文に `[windows-artifact]` を含めて検査を実行すると、全検査に合格した通常版の ZIP と `SHA256SUMS.txt` を `local-diagnostics-<PR の head SHA>` として 7 日間保存します。検査用 EXE と追加のテスト動画は含みません。
 
-Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/e5e95f561557b0dd08f201f420bda2ecf038ef1b/docs/NUCBOX.md) を使います。main の Windows ジョブは通常版の検査成功後に `local-windows-<commit>` を 1 日間保存します。公開するときは対象の main と Core の CI 成功、レビュー、バージョンと既存タグを確認します。検査済みの ZIP と SHA256SUMS.txt のみを取り出し、アプリと Core のコミットおよび SHA-256 を再確認します。main と同一のコミットに未使用の版タグを作成し、その版のリリースノート（[v0.2.10 の例](releases/v0.2.10.md)）とこの 2 ファイルを GitHub Release に使います。公開時に再ビルドしません。Scoop は公開後に別途更新します。
+Windows の目視確認には [確認票](https://github.com/sh4869221b/bloodcue-core/blob/e5e95f561557b0dd08f201f420bda2ecf038ef1b/docs/NUCBOX.md) を使います。main の Windows ジョブは通常版の検査成功後に `local-windows-<commit>` を 1 日間保存します。公開するときは対象の main と Core の CI 成功、レビュー、バージョンと既存タグを確認します。検査済みの ZIP と SHA256SUMS.txt のみを取り出し、アプリと Core のコミットおよび SHA-256 を再確認します。main と同一のコミットに未使用の版タグを作成し、その版のリリースノート（[v0.2.11 の例](releases/v0.2.11.md)）とこの 2 ファイルを GitHub Release に使います。公開時に再ビルドしません。Scoop は公開後に別途更新します。
