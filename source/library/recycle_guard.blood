@@ -99,6 +99,8 @@ test "recycle names exclude shell aliases, invisible controls, relative names an
     assert bin_path("D:\\動画\\Recyclers\\$$Recycle.Bin.mp4")
     assert !bin_path(r"D:\動画\rEcYcLeR\映画") && !bin_path("D:\\動画\\$$rEcYcLe.BiN")
     assert !bin_path(r"D:\動画\ 本編\1.mp4") && !bin_path(r"D:\動画\本編 \1.mp4")
+    let ascii="C:\\ab\\${std.text.repeat("a",253)}"
+    assert bin_path(ascii) && !bin_path("${ascii}a")
     let limit="C:\\${std.text.repeat("🎞",128)}"
     assert bin_path(limit) && !bin_path("${limit}a")
     assert !bin_path(r"D:\動画\..\別") && !bin_path("C:\\$$Recycle.Bin\\data")
