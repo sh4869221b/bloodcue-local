@@ -77,10 +77,7 @@ jobs:
           # Keep the separate stock ZIP playback baseline in daily.py.
           test "$(git -C before rev-parse HEAD:bloodcue-core)" = befef994bc160a3e8c0f43e5fb63c2d083abc12d
           # Load the historical checkout's verified toolchain for this probe only.
-          reference_env="$(mktemp)"
-          GITHUB_ENV="$reference_env" before/bloodcue-core/tools/ci-toolchain.sh
-          mapfile -t reference_tools < "$reference_env"
-          (cd before && env "${reference_tools[@]}" ./build.sh --probe)
+          (cd before && ../bloodcue-core/tools/ci-reference.sh)
           cp before/rebuild-*/BloodCueLocalProbe.exe dist/ReferenceProbe.exe
           echo "sha256=$(sha256sum dist/ReferenceProbe.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Pass the exact synthetic test inputs to Windows
