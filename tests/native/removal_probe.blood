@@ -9,30 +9,30 @@ priv fn right_click_row(mut app:App,pos:u64) -> bool needs {Win,Callbacks,Com,st
     if r.h<=0.0 {return false}
     let pt=local_point(app.s,cx(r),cy(r))
     if Win.post(app.s.hwnd,0x204,2,pt)==0 || Win.post(app.s.hwnd,0x205,0,pt)==0 {return false}
-    advance_test(mut app,90) && app.m.popup.kind is .Files { row, .. } && row == pos
+    dispatch_input(mut app) && app.m.popup.kind is .Files { row, .. } && row == pos
 }
 priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     let movie=app.m.media.clone()
-    if !test_click(mut app,ROW_ID+1) || !right_click_row(mut app,2) ||
+    if !dispatch_click(mut app,ROW_ID+1) || !right_click_row(mut app,2) ||
         selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 || !app.m.popup.detail.contains("b.txt") ||
-        !test_showpoint(mut app,"row-context") || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 {return false}
+        !test_showpoint(mut app,"row-context") || !dispatch_key(mut app,h,27) || selected_pos(app.m.lib)!=1 {return false}
     for index in [2u64,3u64] {
-        if !right_click_row(mut app,2) || !test_click(mut app,MENU_ID+index) ||
+        if !right_click_row(mut app,2) || !dispatch_click(mut app,MENU_ID+index) ||
             app.m.collection.removal.method != .Some(if index == 2 { RemovalMethod.Recycle } else { RemovalMethod.DeleteFiles }) {return false}
         if app.m.collection.removal.items.len()!=1 || app.m.collection.removal.items[0].target.name!="b.txt" ||
-            app.s.focus!=CANCEL || !test_key(mut app,h,27) || selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 {return false}
+            app.s.focus!=CANCEL || !dispatch_key(mut app,h,27) || selected_pos(app.m.lib)!=1 || app.m.lib.cursor!=1 {return false}
     }
     key_main(mut app, KeyStroke { key: 40, shift: true })
-    if !advance_test(mut app,65) || app.m.lib.count!=2 || !right_click_row(mut app,3) ||
-        !app.m.popup.items[2].disabled || !app.m.popup.items[3].disabled || !test_key(mut app,h,27) {return false}
+    if !dispatch_input(mut app) || app.m.lib.count!=2 || !right_click_row(mut app,3) ||
+        !app.m.popup.items[2].disabled || !app.m.popup.items[3].disabled || !dispatch_key(mut app,h,27) {return false}
     key_main(mut app, KeyStroke { key: 121, shift: true })
-    if !advance_test(mut app,75) || !(app.m.popup.kind is .Files { row: 2, .. }) || !app.m.popup.detail.contains("2 件") ||
-        !test_click(mut app,MENU_ID+2) || app.m.collection.removal.items.len()!=2 || !test_key(mut app,h,27) {return false}
+    if !dispatch_input(mut app) || !(app.m.popup.kind is .Files { row: 2, .. }) || !app.m.popup.detail.contains("2 件") ||
+        !dispatch_click(mut app,MENU_ID+2) || app.m.collection.removal.items.len()!=2 || !dispatch_key(mut app,h,27) {return false}
     if !right_click_row(mut app,1) {return false}
     // The same names in a freshly rebuilt list must not inherit a click.
     rebuild_library(mut app.m.lib,"b.txt","")
-    if !test_click(mut app,MENU_ID+3) || app.m.collection.removal.method is .Some(_) || app.m.popup.kind != .Closed || !app.m.problem ||
+    if !dispatch_click(mut app,MENU_ID+3) || app.m.collection.removal.method is .Some(_) || app.m.popup.kind != .Closed || !app.m.problem ||
         app.m.lib.count!=2 || movie!=app.m.media {return false}
     tell(mut app.m,"",false)
     log("probe=context-row-preserved-selection-and-generation-ok")
@@ -40,13 +40,15 @@ priv fn probe_menu_targets(mut app:App) -> bool needs {Win,Callbacks,Com,std.Uns
 }
 priv fn review_probe(mut app:App,name:str,method:u64) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let pos=pos_of(app.m.lib,name)
-    if pos>=app.m.lib.visible.len() || !test_click(mut app,ROW_ID+pos) {return false}
+    if pos>=app.m.lib.visible.len() || !dispatch_click(mut app,ROW_ID+pos) {return false}
     if app.m.lib.count!=1 || app.s.focus!=LIBRARY {log("probe=selection-missing");return false}
     key_main(mut app, KeyStroke { key: 46, shift: method==PERMANENT })
-    if !advance_test(mut app,75) || app.s.focus!=CANCEL || app.m.collection.removal.method != removal_method(method) {return false}
+    if !dispatch_input(mut app) || app.s.focus!=CANCEL || app.m.collection.removal.method != removal_method(method) {return false}
     if app.m.collection.removal.items.len()!=1 || app.m.collection.removal.items[0].target.name!=name {return false}
     in_window(app.s,ACCEPT) && in_window(app.s,CANCEL)
 }
+// Draining window input and repainting the confirmation does not join a
+// removal worker. Wait for its result and the refreshed folder separately.
 priv fn removal_idle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let start=Win.ticks()
     while Win.ticks()-start<18000 {
@@ -68,45 +70,45 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
     let h=app.s.hwnd
     if !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=4 || !at(app.m.lib,0).dir {return false}
     if !probe_menu_targets(mut app) {log("probe=context-target-failed");return false}
-    if !test_click(mut app,ROW_ID) || !test_key(mut app,h,46) || app.m.collection.removal.method is .Some(_) {return false}
+    if !dispatch_click(mut app,ROW_ID) || !dispatch_key(mut app,h,46) || app.m.collection.removal.method is .Some(_) {return false}
     key_main(mut app, KeyStroke { key: 46, shift: true })
     key_main(mut app, KeyStroke { key: 65, ctrl: true })
-    if app.m.lib.count!=4 || app.m.collection.removal.method is .Some(_) || !test_key(mut app,h,46) || app.m.collection.removal.method is .Some(_) {return false}
+    if app.m.lib.count!=4 || app.m.collection.removal.method is .Some(_) || !dispatch_key(mut app,h,46) || app.m.collection.removal.method is .Some(_) {return false}
     if !review_probe(mut app,"a.txt",RECYCLE) || !test_showpoint(mut app,"delete-review") {return false}
-    if !test_key(mut app,h,13) || app.m.collection.removal.method is .Some(_) || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
+    if !dispatch_key(mut app,h,13) || app.m.collection.removal.method is .Some(_) || !same_id(get_id(keep,false),at(app.m.lib,1).id) {return false}
     if !review_probe(mut app,"b.txt",PERMANENT) || !test_showpoint(mut app,"permanent-review") {return false}
-    if !test_key(mut app,h,9) || app.s.focus!=ACCEPT {return false}
+    if !dispatch_key(mut app,h,9) || app.s.focus!=ACCEPT {return false}
     let _=Win.send_msg(h,6,0,0)
-    if !advance_test(mut app,70) || app.m.collection.removal.method != .Some(.DeleteFiles) || app.s.focus!=CANCEL ||
-        !test_key(mut app,h,13) || app.m.collection.removal.method is .Some(_) || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
+    if !dispatch_input(mut app) || app.m.collection.removal.method != .Some(.DeleteFiles) || app.s.focus!=CANCEL ||
+        !dispatch_key(mut app,h,13) || app.m.collection.removal.method is .Some(_) || !same_id(get_id(perm,false),at(app.m.lib,2).id) {return false}
     log("probe=deactivate-rearms-cancel-ok")
     log("probe=file-only-default-cancel-ok")
     let parent_before=app.m.lib.dir_id
     let neighbor_before=at(app.m.lib,2).id
     if !review_probe(mut app,"a.txt",PERMANENT) || !atomic_write(keep,"new file", .Replace) {log("probe=replace-fixture-failed");return false}
-    if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {log("probe=replace-did-not-finish");return false}
+    if !dispatch_click(mut app,ACCEPT) || !removal_idle(mut app) {log("probe=replace-did-not-finish");return false}
     if app.m.collection.removal.failed!=1 || app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="b.txt" {
         let parent_after=app.m.lib.dir_id
         log("probe=replace-failure-${app.m.collection.removal.failed}-selection-${app.m.lib.count}-position-${app.m.lib.cursor}-parent-${same_id(parent_before,parent_after)}-inode-${parent_before.index==parent_after.index}-neighbor-${same_id(neighbor_before,get_id(perm,false))}")
         return false
     }
-    if open_doc(keep,32).raw!="new file" || !test_key(mut app,h,27) {return false}
+    if open_doc(keep,32).raw!="new file" || !dispatch_key(mut app,h,27) {return false}
     log("probe=changed-item-retained")
     let pin=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)
     if pin==BAD_HANDLE {return false}
-    if !review_probe(mut app,"a.txt",RECYCLE) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if !review_probe(mut app,"a.txt",RECYCLE) || !dispatch_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
     if Win.shut(pin)==0 || app.m.collection.removal.failed!=1 || app.m.lib.count!=1 || open_doc(keep,32).raw!="new file" {return false}
-    if !test_showpoint(mut app,"held-file-retained") || !test_key(mut app,h,27) {return false}
+    if !test_showpoint(mut app,"held-file-retained") || !dispatch_key(mut app,h,27) {return false}
     if !review_probe(mut app,"b.txt",PERMANENT) {return false}
     confirm_remove(mut app,ACCEPT)
     confirm_remove(mut app,CANCEL)
-    if !removal_idle(mut app) || app.m.collection.removal.cancelled!=1 || open_doc(perm,32).raw!="synthetic" || !test_key(mut app,h,27) {return false}
+    if !removal_idle(mut app) || app.m.collection.removal.cancelled!=1 || open_doc(perm,32).raw!="synthetic" || !dispatch_key(mut app,h,27) {return false}
     log("probe=held-and-cancelled-retained")
     if !ntfs_drive(root) {log("probe=ntfs-actions-skipped");return true}
-    if !review_probe(mut app,"b.txt",PERMANENT) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if !review_probe(mut app,"b.txt",PERMANENT) || !dispatch_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
     if app.m.collection.removal.success!=1 || Win.attrs_file(wide(perm))!=BAD_ATTR || Win.last_error()!=2 {log("probe=permanent-failed");return false}
     log("probe=temporary-file-permanent-ok")
-    if !test_key(mut app,h,27) || !review_probe(mut app,"c.txt",RECYCLE) || !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+    if !dispatch_key(mut app,h,27) || !review_probe(mut app,"c.txt",RECYCLE) || !dispatch_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
     if app.m.collection.removal.success==1 {
         if Win.attrs_file(wide(bin))!=BAD_ATTR || Win.last_error()!=2 {return false}
         log("probe=recycle-same-id-ok")
@@ -114,7 +116,7 @@ priv fn probe_remove(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
         if open_doc(bin,32).raw!="synthetic" {log("probe=recycle-result-uncertain");return false}
         log("probe=recycle-unavailable-original-intact")
     }
-    if !test_key(mut app,h,27) || app.m.media!=current || app.p.t.state != .Paused || open_doc(keep,32).raw!="new file" {return false}
+    if !dispatch_key(mut app,h,27) || app.m.media!=current || app.p.t.state != .Paused || open_doc(keep,32).raw!="new file" {return false}
     log("probe=file-actions-ok")
     true
 }

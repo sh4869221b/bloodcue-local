@@ -56,6 +56,8 @@ try {
     if ([IO.File]::ReadAllText($shared) -cne 'synthetic') { throw 'Modified a shared file' }
     foreach ($marker in @('complete','profile-hardlink-refused','exclusive-atomic-replace-ok',
                           'missing-size-and-invalid-document-safe','com-handlers-ok','sync-pcm-2x-ok',
+                          'context-row-preserved-selection-and-generation-ok','deactivate-rearms-cancel-ok',
+                          'folder-menu-only-and-cancel-ok','mixed-confirm-cancel-and-selection-ok',
                           'file-only-default-cancel-ok','changed-item-retained','held-and-cancelled-retained',
                           'temporary-file-permanent-ok','file-actions-ok','recycle-same-id-ok',
                           'refused-seek-preserves-frame','full-hd-pixel-stripes-and-portrait-ok','sdr-bars-all-28-ok',

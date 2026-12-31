@@ -8,22 +8,22 @@ priv fn fixture_video(mut app:App,path:str) -> bool needs {Win,Callbacks,Com,std
     if !probe_drop(h,path,false) || !settled(mut app) || app.m.media!=path ||
         app.p.pin==0 || !same_id(app.m.active_id,get_id(path,false)) {return false}
     focus_player(mut app,0)
-    test_key(mut app,h,32) && app.p.t.state == .Paused
+    dispatch_key(mut app,h,32) && app.p.t.state == .Paused
 }
 priv fn review_directory(mut app:App,pos:u64,count:u64,folders:u64,playing:bool) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if !test_key(mut app,app.s.hwnd,46) || app.m.collection.removal.method is .Some(_) {return false}
+    if !dispatch_key(mut app,app.s.hwnd,46) || app.m.collection.removal.method is .Some(_) {return false}
     key_main(mut app, KeyStroke { key: 46, shift: true })
     if app.m.collection.removal.method is .Some(_) || !right_click_row(mut app,pos) {return false}
     let menu=app.m.popup
     if menu.items.len()!=(if count==1 {4u64} else {3u64}) ||
         (count==1 && menu.items[3].id!=SAVE_ROW) || menu.items[2].id!=RECYCLE || menu.items[2].disabled ||
-        menu.items[2].suffix!="" || !test_click(mut app,MENU_ID+2) {return false}
+        menu.items[2].suffix!="" || !dispatch_click(mut app,MENU_ID+2) {return false}
     let batch=app.m.collection.removal
     app.m.collection.removal.method is .Some(.Recycle) && batch.folders==folders && batch.player==playing && app.s.focus==CANCEL &&
         batch.items.len()==count && batch.items[0].target.action is .RecycleFolder && in_window(app.s,ACCEPT)
 }
 priv fn allow_recycle(mut app:App) -> bool needs {Win,Callbacks,Com,std.Unsafe} {
-    if app.m.collection.removal.method != .Some(.Recycle) || !(app.m.collection.removal.phase is .Review) || !test_click(mut app,ACCEPT) {return false}
+    if app.m.collection.removal.method != .Some(.Recycle) || !(app.m.collection.removal.phase is .Review) || !dispatch_click(mut app,ACCEPT) {return false}
     removal_idle(mut app)
 }
 priv fn no_file(path:str) -> bool needs {Win} {
@@ -41,10 +41,10 @@ priv fn probe_abort_before_release(mut app:App,movie:str,pos:u64) -> bool needs 
     service_remove(mut app)
     let signal=app.m.collection.removal.gate.request
     if signal==0 || Win.wait(signal,7000)!=0 {return false}
-    if !test_key(mut app,h,27) || !removal_idle(mut app) || app.m.collection.removal.cancelled!=1 ||
+    if !dispatch_key(mut app,h,27) || !removal_idle(mut app) || app.m.collection.removal.cancelled!=1 ||
         app.m.collection.removal.failed!=0 || app.m.collection.removal.success!=0 || app.m.media!=movie || app.p.pin!=pin ||
         app.p.t.state != .Paused || !same_id(get_id(movie,false),app.m.active_id) || selected_pos(app.m.lib)!=pos ||
-        !test_key(mut app,h,27) || app.m.collection.removal.method is .Some(_) {return false}
+        !dispatch_key(mut app,h,27) || app.m.collection.removal.method is .Some(_) {return false}
     log("probe=escape-before-video-release-ok")
     true
 }
@@ -53,10 +53,10 @@ priv fn probe_locked_parent(mut app:App,movie:str,dir:str) -> bool needs {Win,Ca
     let hold=Win.create_file(wide(movie),0x80000000,1,0,3,0x00200000,0)
     if hold==BAD_HANDLE {return false}
     defer {let _=Win.shut(hold)}
-    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) || !allow_recycle(mut app) {return false}
+    if !dispatch_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) || !allow_recycle(mut app) {return false}
     if app.m.media!="" || app.p.pin!=0 || app.m.collection.removal.failed!=1 ||
         !(app.m.collection.removal.items[0].reply is .Some(.Failed(.Release))) || get_id(movie,false).index==0 ||
-        selected_pos(app.m.lib)!=pos || !test_key(mut app,app.s.hwnd,27) {return false}
+        selected_pos(app.m.lib)!=pos || !dispatch_key(mut app,app.s.hwnd,27) {return false}
     log("probe=locked-nested-video-stopped-folder-intact")
     true
 }
@@ -67,17 +67,17 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
     let pos=pos_of(app.m.lib,basename(other))
     let a=pos_of(app.m.lib,basename(keep))
     let b=pos_of(app.m.lib,basename(loose))
-    if !test_click(mut app,ROW_ID+pos) {return false}
+    if !dispatch_click(mut app,ROW_ID+pos) {return false}
     for index in [a,b] {
         if index>=app.m.lib.visible.len() {return false}
         select_at(mut app, index, .Toggle)
     }
-    if !advance_test(mut app,80) || !review_directory(mut app,pos,3,1,false) ||
+    if !dispatch_input(mut app) || !review_directory(mut app,pos,3,1,false) ||
         !test_showpoint(mut app,"mixed-review") {return false}
     confirm_remove(mut app,ACCEPT)
     confirm_remove(mut app,CANCEL)
     if !removal_idle(mut app) || app.m.collection.removal.cancelled!=3 || app.m.lib.count!=3 ||
-        get_id(other,true).index==0 || !test_key(mut app,h,27) {return false}
+        get_id(other,true).index==0 || !dispatch_key(mut app,h,27) {return false}
     log("probe=mixed-confirm-cancel-and-selection-ok")
     // Keep one selected file open without FILE_SHARE_DELETE.
     let hold=Win.create_file(wide(keep),0x80000000,1,0,3,0x00200000,0)
@@ -87,13 +87,13 @@ priv fn probe_mixed_recycle(mut app:App,other:str,keep:str,loose:str) -> bool ne
         app.p.t.state != .Paused || app.p.pin!=pin || get_id(keep,false).index==0 {return false}
     if app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
         if app.m.collection.removal.failed!=3 || get_id(other,true).index==0 || get_id(loose,false).index==0 ||
-            app.m.lib.count!=3 || !test_key(mut app,h,27) {return false}
+            app.m.lib.count!=3 || !dispatch_key(mut app,h,27) {return false}
         log("probe=folder-bin-unavailable-originals-intact")
         return true
     }
     if app.m.collection.removal.success!=2 || app.m.collection.removal.failed!=1 || !no_file(other) || !no_file(loose) ||
         app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!=basename(keep) ||
-        !test_showpoint(mut app,"mixed-results") || !test_key(mut app,h,27) {return false}
+        !test_showpoint(mut app,"mixed-results") || !dispatch_key(mut app,h,27) {return false}
     log("probe=folder-mixed-partial-and-unrelated-video-ok")
     true
 }
@@ -126,8 +126,8 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     if !fixture_video(mut app,movie) || !probe_drop(h,root,false) || !settled(mut app) ||
         app.m.lib.visible.len()!=4 || playback_path(app)!=movie {log("probe=folder-setup-failed");return false}
     let pos=pos_of(app.m.lib,basename(own))
-    if !test_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
-        !test_showpoint(mut app,"folder-review") || !test_key(mut app,h,13) ||
+    if !dispatch_click(mut app,ROW_ID+pos) || !review_directory(mut app,pos,1,1,true) ||
+        !test_showpoint(mut app,"folder-review") || !dispatch_key(mut app,h,13) ||
         app.m.collection.removal.method is .Some(_) || app.m.media!=movie || app.p.pin==0 || app.p.t.state != .Paused {log("probe=folder-review-failed");return false}
     log("probe=folder-menu-only-and-cancel-ok")
     if env("BLOODCUE_PROBE_SHARED")=="1" && !probe_abort_before_release(mut app,movie,pos) {
@@ -142,9 +142,9 @@ priv fn probe_folder_removal(mut app:App,bytes:[u8]) -> bool needs {Win,Callback
     if !probe_locked_parent(mut app,movie,own) {log("probe=folder-release-failed");return false}
     if !fixture_video(mut app,movie) {return false}
     let again=pos_of(app.m.lib,basename(own))
-    if !test_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,1,true) ||
+    if !dispatch_click(mut app,ROW_ID+again) || !review_directory(mut app,again,1,1,true) ||
         !allow_recycle(mut app) || app.m.collection.removal.success!=1 || !no_file(own) || !no_file(movie) ||
-        app.m.media!="" || app.p.pin!=0 || !test_key(mut app,h,27) || app.m.lib.count!=1 ||
+        app.m.media!="" || app.p.pin!=0 || !dispatch_key(mut app,h,27) || app.m.lib.count!=1 ||
         at(app.m.lib,app.m.lib.cursor).name!=basename(keep) {log("probe=folder-positive-failed");return false}
     log("probe=folder-playing-released-recycled-neighbor-ok")
     true
@@ -160,14 +160,14 @@ priv fn probe_playing_file_keys(mut app:App,bytes:[u8]) -> bool needs {Win,Callb
         if !atomic_write(path,bytes, .Create) || !fixture_video(mut app,path) ||
             !probe_drop(h,root,false) || !settled(mut app) || app.m.lib.visible.len()!=1 ||
             !review_probe(mut app,basename(path),method) || !app.m.collection.removal.player {log("probe=playing-file-review-failed");return false}
-        if !test_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
+        if !dispatch_click(mut app,ACCEPT) || !removal_idle(mut app) {return false}
         if method==RECYCLE && app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
-            if get_id(path,false).index==0 || !test_key(mut app,h,27) {return false}
+            if get_id(path,false).index==0 || !dispatch_key(mut app,h,27) {return false}
             log("probe=playing-file-bin-unavailable-intact")
             return true
         }
         if app.m.media!="" || app.p.pin!=0 || app.m.collection.removal.success!=1 ||
-            !no_file(path) || app.m.lib.visible.len()!=0 || !test_key(mut app,h,27) {return false}
+            !no_file(path) || app.m.lib.visible.len()!=0 || !dispatch_key(mut app,h,27) {return false}
         if method==PERMANENT {log("probe=playing-file-confirmed-permanent-ok")}
         else {log("probe=playing-file-confirmed-recycle-ok")}
     }
@@ -190,7 +190,7 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
     let h=app.s.hwnd
     if !atomic_write(join_path(first,"old.txt"),"original", .Create) ||
         !atomic_write(join_path(b,"data.txt"),"only B", .Create) || !probe_drop(h,root,false) ||
-        !settled(mut app) || app.m.lib.visible.len()!=3 || !test_click(mut app,ROW_ID) ||
+        !settled(mut app) || app.m.lib.visible.len()!=3 || !dispatch_click(mut app,ROW_ID) ||
         !review_directory(mut app,0,1,1,false) {return false}
     let original=app.m.collection.removal.items[0].target.id
     let held=Win.create_file(wide(first),0x10080,3,0,3,REMOVE_FLAGS,0)
@@ -201,12 +201,12 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
     let replacement=get_id(first,true)
     if replacement.index==0 || same_id(replacement,original) || !allow_recycle(mut app) ||
         app.m.collection.removal.failed!=1 || app.m.collection.removal.success!=0 || app.m.lib.count!=1 ||
-        at(app.m.lib,app.m.lib.cursor).name!="B" || !test_key(mut app,h,27) {return false}
+        at(app.m.lib,app.m.lib.cursor).name!="B" || !dispatch_key(mut app,h,27) {return false}
     log("probe=replaced-folder-rejected-neighbor-ok")
     let pos=pos_of(app.m.lib,"B")
-    if !test_click(mut app,ROW_ID+pos) {return false}
+    if !dispatch_click(mut app,ROW_ID+pos) {return false}
     key_main(mut app, KeyStroke { key: 40, shift: true })
-    if !advance_test(mut app,85) || app.m.lib.count!=2 || !review_directory(mut app,pos,2,2,false) ||
+    if !dispatch_input(mut app) || app.m.lib.count!=2 || !review_directory(mut app,pos,2,2,false) ||
         app.m.collection.removal.items[0].target.name!="B" || app.m.collection.removal.items[1].target.name!="C" ||
         !allow_recycle(mut app) {return false}
     if app.m.collection.removal.success==0 && env("BLOODCUE_PROBE_SHARED")!="1" {
@@ -217,7 +217,7 @@ priv fn probe_folder_replacement(mut app:App) -> bool needs {Win,Callbacks,Com,s
             app.m.lib.count!=1 || at(app.m.lib,app.m.lib.cursor).name!="A-old" {return false}
         log("probe=two-folders-recycled-ok")
     }
-    if !test_key(mut app,h,27) || app.m.media!=movie || app.p.pin!=pin {return false}
+    if !dispatch_key(mut app,h,27) || app.m.media!=movie || app.p.pin!=pin {return false}
     same_id(get_id(renamed,true),original) && same_id(get_id(first,true),replacement) &&
         open_doc(join_path(renamed,"old.txt"),32).raw=="original" &&
         open_doc(join_path(first,"new.txt"),32).raw=="replacement"
