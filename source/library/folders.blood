@@ -110,7 +110,7 @@ priv fn publish_directory(mut lib: Library, mut result: DirectoryData, order: So
 }
 
 priv fn read_saved_library(mut lib: Library, media: str) needs { Win } {
-    if lib.loaded { return }
+    if lib.loaded || lib.loading { return }
     let folder=lib.prefs.folder.clone()
     if folder=="" { folder=if media!="" {parent_dir(media)} else {app_dir()} }
     read_folder(mut lib,folder,true)
