@@ -40,7 +40,7 @@ jobs:
           git ls-tree HEAD bloodcue-core
           python3 bloodcue-core/tools/pin.py
       - name: Install verified build tools
-        run: bloodcue-core/tools/ci-toolchain.sh
+        uses: ./bloodcue-core/tools/ci-setup
       - name: Test, cross-build and inspect the Windows ZIP
         id: player
         run: bloodcue-core/tools/ci-player.sh
@@ -76,8 +76,8 @@ jobs:
           # v0.2.8 already includes the daily entry and the current watch icons.
           # Keep the separate stock ZIP playback baseline in daily.py.
           test "$(git -C before rev-parse HEAD:bloodcue-core)" = befef994bc160a3e8c0f43e5fb63c2d083abc12d
-          # Load the historical checkout's verified toolchain for this probe only.
-          (cd before && ../bloodcue-core/tools/ci-reference.sh)
+          # Verify the reference Blood, its notices and the same pinned Zig archive.
+          (cd before && ../bloodcue-core/tools/ci-toolchain.sh --reference)
           cp before/rebuild-*/BloodCueLocalProbe.exe dist/ReferenceProbe.exe
           echo "sha256=$(sha256sum dist/ReferenceProbe.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Pass the exact synthetic test inputs to Windows
