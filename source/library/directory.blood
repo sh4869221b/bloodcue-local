@@ -372,7 +372,7 @@ test "directory packets round trip without publishing truncated or trailing rows
     for i in 0..count {
         let length=tape.uint_span(1,40)
         let stem=std.text.repeat("猫A",length)
-        let name=if i==0 {"$stem-$i.MP4"} else {"$stem-$i.mp4"}
+        let name=if i<2 {"$stem-$i.MP4"} else {"$stem-$i.mp4"}
         let row=Entry {name,dir:i%2==0,id:Identity {volume:i.to_u32(),index:i+1,created:std.u64.MAX-i},
             folded:folded_name(name),bytes:std.u64.MAX-i,modified:tape.uint_span(0,100000)}
         put_entry(mut wire,row)
@@ -391,6 +391,7 @@ test "directory packets round trip without publishing truncated or trailing rows
         let row=work.partial.rows[i]
         let original=expected[i]
         assert row.name==original.name && row.folded==original.folded && row.dir==original.dir
+        assert watchable_row(row)==!original.dir
         assert same_id(row.id,original.id) && row.bytes==original.bytes && row.modified==original.modified
     }
     for trailing in [false,true] {
