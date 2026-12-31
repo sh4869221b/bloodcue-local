@@ -17,6 +17,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  contracts:
+    name: Check Local preferences and Windows artifact contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          submodules: true
+      - name: Check the generated profiles and workflow handoff against this checkout
+        run: /usr/bin/python3 bloodcue-core/tools/ci_contracts.py Local
+
   build:
     name: Build Local and verify the pinned Core
     runs-on: ubuntu-24.04
@@ -97,7 +110,7 @@ jobs:
   windows:
     name: Local Windows (${{ matrix.suite }})
     runs-on: windows-latest
-    needs: build
+    needs: [contracts, build]
     timeout-minutes: 23
     strategy:
       # A second UI process on the same desktop can steal focus or affect timing.
@@ -313,7 +326,7 @@ jobs:
   # this job too. Only the immutable input ID used above may become a distribution.
   native:
     name: Local Windows entry, shared controls and session tests
-    needs: [build, windows]
+    needs: [contracts, build, windows]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 5
@@ -326,10 +339,12 @@ jobs:
       - name: Require every selected check to pass
         shell: pwsh
         env:
+          CONTRACTS: ${{ needs.contracts.result }}
           BUILD: ${{ needs.build.result }}
           WINDOWS_TESTS: ${{ needs.windows.result }}
         run: |
-          if ($env:BUILD -cne 'success' -or $env:WINDOWS_TESTS -cne 'success') {
+          if ($env:CONTRACTS -cne 'success' -or $env:BUILD -cne 'success' -or
+              $env:WINDOWS_TESTS -cne 'success') {
             throw 'Incomplete Local verification'
           }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
