@@ -10,7 +10,10 @@ try {
     $env:TMPDIR = $work
     $exe = Join-Path $work 'player'
     $file = Join-Path $work '試験 extra.mp4'
-    [IO.File]::WriteAllText($file, '')
+    [IO.File]::WriteAllText($file, 'synthetic')
+    $previousRun = [IO.Directory]::CreateDirectory((Join-Path $work 'BloodCueMeasure-previous')).FullName
+    $keep = Join-Path $previousRun 'keep.txt'
+    [IO.File]::WriteAllText($keep, 'previous')
     [IO.File]::WriteAllText((Join-Path $work 'COMMIT.txt'), ('a' * 40))
     $stub = @'
 #!/usr/bin/python3
@@ -28,6 +31,9 @@ settings = json.loads((state / "settings.json").read_bytes())
 assert settings["offline"] is True and settings["fps"] == (120 if demo else 30)
 assert settings["avoid_overlap"] is (mode == "file")
 assert json.loads((state / "file-panel.json").read_bytes())["show"] is False
+if not demo:
+    (state / "file-panel.json").write_text(json.dumps({"last_path": sys.argv[3]}))
+    (state / "link").symlink_to(root / "BloodCueMeasure-previous", target_is_directory=True)
 assert os.environ["BLOOD_TRACE"] == os.environ["BLOOD_NATIVE_READER"] == "1"
 assert os.environ["BLOOD_POC_SECONDS"] == "5"
 assert os.environ["BLOOD_POC_SPEED"] == ("2" if demo else "1.25")
@@ -35,6 +41,8 @@ assert os.environ["BLOOD_POC_COMMENTS"] == ("1" if demo else "0")
 print("event=start media_ms=0 profile=private")
 print("video=CPU")
 print("picture=staged width=480 height=270 matrix=1 range=2")
+if mode == "failed":
+    sys.exit(7)
 if mode == "incomplete":
     sys.exit(0)
 fields = ("length_ms=16000 presents=50 uploaded=51 p95_ms=2 peak_lag_ms=1 "
@@ -48,7 +56,7 @@ print(f"event=close media_ms=6250 elapsed_ms=5000 rate_pct=125 {fields}")
     [IO.File]::WriteAllText($exe, $stub)
     & chmod +x $exe
     if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare the measurement fixture' }
-    foreach ($mode in 'file','demo','silent','underrun','incomplete') {
+    foreach ($mode in 'file','demo','silent','underrun','incomplete','failed') {
         [IO.File]::WriteAllText((Join-Path $work 'mode'), $mode)
         $out = Join-Path $work $mode
         $demo = $mode -in 'demo','underrun'
@@ -59,6 +67,7 @@ print(f"event=close media_ms=6250 elapsed_ms=5000 rate_pct=125 {fields}")
             'incomplete' { 'Expected a single complete*' }
             'silent' { 'Expected active sound*' }
             'underrun' { 'Expected active sound*' }
+            'failed' { 'The player did not exit normally*' }
         }
         try {
             & $script @params -Seconds 5 -Exe $exe -OutDir $out -RequireAudio:($mode -ne 'file') | Out-Null
@@ -66,6 +75,12 @@ print(f"event=close media_ms=6250 elapsed_ms=5000 rate_pct=125 {fields}")
             if (!$expected -or $_.Exception.Message -notlike $expected) { throw }
             Write-Output "measure=$mode rejected"
             continue
+        } finally {
+            $profiles = @(Get-ChildItem -LiteralPath $work -Directory -Force -Filter 'BloodCueMeasure-*')
+            if ($profiles.Count -ne 1 -or [IO.File]::ReadAllText($keep) -cne 'previous' -or
+                [IO.File]::ReadAllText($file) -cne 'synthetic' -or !(Get-ChildItem -LiteralPath $out -Filter '*.log')) {
+                throw "Unexpected profile cleanup or lost output for $mode"
+            }
         }
         if ($expected) { throw "Accepted an invalid $mode session" }
         $json = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $out -Filter '*.json').FullName

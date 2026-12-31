@@ -1,6 +1,38 @@
 namespace player
 
+priv fn reopen_loading_folder(dir:str) -> bool needs {Win} {
+    let app=App {}
+    read_folder(mut app.m.lib,dir,false)
+    let generation=app.m.lib.generation
+    app.m.lib.filter="clip"
+    app.m.lib.enter_when_ready=true
+    show_collection(mut app)
+    if !app.m.lib.loading || app.m.lib.generation!=generation || app.m.lib.filter!="clip" ||
+        !app.m.lib.enter_when_ready {return false}
+    // Explicit refresh still starts a new enumeration. A panel reopen
+    // after a removal must keep the surviving selection for publication.
+    read_folder(mut app.m.lib,dir,false)
+    if app.m.lib.generation==generation || app.m.lib.filter!="" || app.m.lib.enter_when_ready {return false}
+    let parent=Identity {index:71}
+    let item=Entry {name:"clip.mp4",id:Identity {index:17}}
+    app.m.lib.after_remove=true
+    app.m.lib.retained_dir=parent
+    app.m.lib.retained.insert(item.name.clone(),PriorRow {id:item.id,pos:1,selected:true,dir:false})
+    show_collection(mut app)
+    let result=DirectoryData {dir:parent,rows:[Entry {name:"a.mp4",id:Identity {index:18}},move item]}
+    let order=sort_order(app.m.lib.prefs)
+    publish_directory(mut app.m.lib,mut result,order)
+    app.m.lib.count==1 && at(app.m.lib,app.m.lib.cursor).selected && at(app.m.lib,app.m.lib.cursor).id.index==17
+}
+
 priv fn probe_storage(dir:str) -> bool needs {Win} {
+    if !reopen_loading_folder(dir) {return false}
+    let media=join_path(dir,"20261201übsm90üb星üb雲 [so925]üb5-50.mp4")
+    let file="${stem(media)}.comments.json"
+    if !atomic_write(file,r#"[{"body":"例","vposMs":0}]"#,.Create) {return false}
+    let q=CommentQuery {op:.Load(.Sidecar),profile:dir.clone(),video:video_id(media),file}
+    let reply=file_comments(q,Signing {},0)
+    if reply.ok || reply.error!=ID_MISMATCH || reply.rows.len()!=0 {return false}
     let path=join_path(dir,"設定の競合.json")
     if !((try read_bytes(path, 8192, .Profile)) is .Err(.Missing)) { return false }
     let a=open_doc(path,8192)

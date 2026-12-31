@@ -93,34 +93,36 @@ $prefix = Join-Path $OutDir "$stamp-${value}x-${CommentFPS}fps"
 if ($AvoidOverlap) { $prefix += "-readable" }
 # Never reuse the normal profile, fetch comments or share a login.
 $profile = Join-Path ([IO.Path]::GetTempPath()) ('BloodCueMeasure-' + [guid]::NewGuid().ToString('N'))
-$root = Join-Path $profile 'NiconeonBlood'
-[void][IO.Directory]::CreateDirectory($root)
-$settings = @{version=1;offline=$true;fps=$CommentFPS;avoid_overlap=[bool]$AvoidOverlap} | ConvertTo-Json -Compress
-[IO.File]::WriteAllText((Join-Path $root 'settings.json'), $settings)
-[IO.File]::WriteAllText((Join-Path $root 'file-panel.json'), '{"version":1,"show":false}')
-$info = New-Object System.Diagnostics.ProcessStartInfo
-$info.FileName = $exePath
-$info.WorkingDirectory = [IO.Path]::GetDirectoryName($exePath)
-$info.Arguments = '--profile-dir "' + $profile + '" ' + $mediaArgument
-$info.UseShellExecute = $false
-$info.RedirectStandardOutput = $true
-$info.CreateNoWindow = $true
-$info.EnvironmentVariables['BLOOD_POC_SPEED'] = $value
-$info.EnvironmentVariables['BLOOD_POC_SECONDS'] = "$Seconds"
-$info.EnvironmentVariables['BLOOD_POC_COMMENTS'] = $(if ($NoComments) {'0'} else {'1'})
-$info.EnvironmentVariables['BLOOD_SOFTWARE'] = $(if ($Software) {'1'} else {'0'})
-$info.EnvironmentVariables['BLOOD_TRACE'] = '1'
-$info.EnvironmentVariables['BLOOD_NATIVE_READER'] = '1'
-$info.EnvironmentVariables.Remove('BLOOD_POC_VIDEO')
-$player = [Diagnostics.Process]::Start($info)
-$clock = [Diagnostics.Stopwatch]::StartNew()
-$text = $player.StandardOutput.ReadToEndAsync()
-$rows = New-Object 'System.Collections.Generic.List[object]'
-$lastCpu = 0.0
-$lastTime = 0.0
-$cores = [Environment]::ProcessorCount
-$timedOut = $false
+$player = $null
+[void](New-Item -ItemType Directory -Path $profile -ErrorAction Stop)
 try {
+    $root = Join-Path $profile 'NiconeonBlood'
+    [void][IO.Directory]::CreateDirectory($root)
+    $settings = @{version=1;offline=$true;fps=$CommentFPS;avoid_overlap=[bool]$AvoidOverlap} | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $root 'settings.json'), $settings)
+    [IO.File]::WriteAllText((Join-Path $root 'file-panel.json'), '{"version":1,"show":false}')
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $exePath
+    $info.WorkingDirectory = [IO.Path]::GetDirectoryName($exePath)
+    $info.Arguments = '--profile-dir "' + $profile + '" ' + $mediaArgument
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.CreateNoWindow = $true
+    $info.EnvironmentVariables['BLOOD_POC_SPEED'] = $value
+    $info.EnvironmentVariables['BLOOD_POC_SECONDS'] = "$Seconds"
+    $info.EnvironmentVariables['BLOOD_POC_COMMENTS'] = $(if ($NoComments) {'0'} else {'1'})
+    $info.EnvironmentVariables['BLOOD_SOFTWARE'] = $(if ($Software) {'1'} else {'0'})
+    $info.EnvironmentVariables['BLOOD_TRACE'] = '1'
+    $info.EnvironmentVariables['BLOOD_NATIVE_READER'] = '1'
+    $info.EnvironmentVariables.Remove('BLOOD_POC_VIDEO')
+    $player = [Diagnostics.Process]::Start($info)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $text = $player.StandardOutput.ReadToEndAsync()
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    $lastCpu = 0.0
+    $lastTime = 0.0
+    $cores = [Environment]::ProcessorCount
+    $timedOut = $false
     while (-not $player.WaitForExit(500)) {
         $player.Refresh()
         if ($player.HasExited) { break }
@@ -166,5 +168,13 @@ try {
     Write-Output "Samples $prefix.csv"
     if ($timedOut) { throw 'Playback did not exit on schedule. Check the player window and trace.' }
 } finally {
-    $player.Dispose()
+    try {
+        if ($null -eq $player -or $player.HasExited) {
+            [IO.Directory]::Delete($profile, $true)
+        } else {
+            Write-Warning "Player PID $($player.Id) is still running. After closing it, remove $profile."
+        }
+    } finally {
+        if ($null -ne $player) { $player.Dispose() }
+    }
 }
