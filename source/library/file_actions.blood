@@ -81,7 +81,6 @@ priv fn recycle_entry(path: str, e: Entry, gate: ReleaseGate) needs { Win, Com, 
     if !std.text.ascii_lower_str(dst).starts_with(std.text.ascii_lower_str(expected)) ||
        !same_id(get_id(dst,e.dir),e.id) || Win.attrs_file(wide(path))!=BAD_ATTR || Win.last_error()!=2 { fail .VerifyBin }
 }
-/// Only reachable from the distinct, confirmed Shift+Delete action.
 priv fn permanent_file(path: str, e: Entry, gate: ReleaseGate) needs { Win } fails { RemovalFailure } {
     if e.dir {fail .Changed}
     if gate.request!=0 {

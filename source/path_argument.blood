@@ -1,8 +1,7 @@
 namespace player
 
 priv fn valid_argument(raw: str, explicit: bool, demo: bool) -> bool {
-    let value=std.text.ascii_lower_str(raw)
-    !(explicit || demo || value.starts_with("--")) || video_name(value)
+    !(explicit || demo || raw.starts_with("--")) || video_name(raw)
 }
 
 test "keep trial profiles and Windows paths local, unambiguous and separate" {
@@ -10,6 +9,8 @@ test "keep trial profiles and Windows paths local, unambiguous and separate" {
     let tour=parse_args(["--profile-dir=C:/試用 設定/A=1/","--demo","動画 A.mp4"])?
     assert tour.profile==r"C:\試用 設定\A=1" && tour.demo && tour.media=="動画 A.mp4"
     assert parse_args(["--demo"])?.demo && parse_args(["--profile-dir.mp4"])?.media == "--profile-dir.mp4"
+    assert parse_args(["--A.MP4"])?.media=="--A.MP4"
+    assert (try parse_args(["--demo","--PROFILE-DIR=C:/trial.MP4"])) is .Err(.Arguments)
     assert (try parse_args(["--demo","--profile-dir=C:/trial"])) is .Err(.Arguments)
     assert (try parse_args(["--profile-dir",r"C:\trial","--profile-dir=C:/other"])) is .Err(.Arguments)
     assert (try parse_args(["--profile-dir",r"C:\trial","unquoted"])) is .Err(.Arguments)

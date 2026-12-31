@@ -13,7 +13,7 @@ priv fn collection_toolbar(mut s:Screen,m:Model,r:Rect) needs {Win,Com,std.Unsaf
     icon_button(mut s,FOLDER,rect(r.w-42.0,11.0,30.0,31.0),"フォルダーを選択",false)
     let path=rect(15.0,48.0,r.w-29.0,24.0)
     fit_label(mut s,path,lib.prefs.folder,12.0,t.muted,false)
-    hit(mut s,903,path,lib.prefs.folder,false)
+    hit(mut s,LIBRARY_HINT,path,lib.prefs.folder,false)
     let search=rect(12.0,78.0,r.w-24.0,32.0)
     pill(p,search,7.0,t.raised)
     icon(p,rect(14.0,78.0,30.0,32.0),SEARCH,false,t.muted)
