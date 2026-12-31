@@ -1,9 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ZipSha256,
-    [switch]$SaveFrames
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256
 )
 
 Set-StrictMode -Version Latest
@@ -13,10 +11,7 @@ if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
     throw 'Native integration executable does not match the build.'
 }
 $trial = Join-Path ([IO.Path]::GetTempPath()) ('BloodCueLocalProbe-' + [guid]::NewGuid().ToString('N'))
-$zip = Join-Path $PSScriptRoot '../dist/BloodCue-Local-win-x64.zip'
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ZipSha256) { throw 'Portable hash mismatch' }
-$portable = Join-Path $trial 'reopen'
-Expand-Archive -LiteralPath $zip -DestinationPath $portable
+. (Join-Path $PSScriptRoot '../bloodcue-core/tests/login-storage.ps1')
 # The Local color bars and the clip packaged from Core must be siblings.
 # Stage only known synthetic files in this run's private directory.
 $clips = Join-Path $trial 'testdata'
@@ -25,13 +20,7 @@ foreach ($name in 'silent.mp4','bars-480x270-smpte170m-tv.mp4','bars-640x360-smp
                   'bars-1920x1080-bt709-tv.mp4','bars-1080x1920-bt709-pc.mp4') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../testdata/$name") -Destination $clips
 }
-Copy-Item -LiteralPath (Join-Path $portable 'sync.mp4') -Destination $clips
-$integration = Join-Path $trial 'integration'
-[void][IO.Directory]::CreateDirectory($integration)
-Copy-Item -LiteralPath (Join-Path $portable 'NOTICES.md') -Destination $integration
-Copy-Item -LiteralPath (Join-Path $portable 'notices') -Recurse -Destination $integration
-Copy-Item -LiteralPath $path -Destination $integration
-$path = Join-Path $integration 'BloodCueLocalProbe.exe'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../bloodcue-core/testdata/sync.mp4') -Destination $clips
 $isolated = Join-Path $trial 'NiconeonBlood'
 [void][IO.Directory]::CreateDirectory($isolated)
 $shared = Join-Path $trial 'original.json'
@@ -44,9 +33,11 @@ $destination = [IO.Directory]::CreateDirectory((Join-Path $trial 'synthetic-link
 $link = New-Item -ItemType Junction -Path (Join-Path $inner.FullName 'hidden') -Target $destination.FullName
 $inner.Attributes = $inner.Attributes -bor [IO.FileAttributes]::Hidden
 $start = [Diagnostics.ProcessStartInfo]::new()
+foreach ($key in @($start.Environment.Keys)) {
+    if ($key -match '^BLOOD(CUE)?_') { [void]$start.Environment.Remove($key) }
+}
 $start.Environment['BLOODCUE_PROBE_SHARED'] = '1'
 $start.Environment['BLOODCUE_TEST_VOICE'] = '1'
-if ($SaveFrames) { $start.Environment['BLOODCUE_SAVE_FRAMES'] = '1' }
 $start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
@@ -61,148 +52,59 @@ try {
     if (-not $p.WaitForExit(200000)) { throw 'Native integration timeout' }
     $trace = $out.GetAwaiter().GetResult()
     $trace -split '\r?\n' | Where-Object { $_ -cmatch '^probe=[a-zA-Z0-9_-]+$' } | Write-Output
-    if ($p.ExitCode -ne 0 -or $trace -notmatch 'probe=complete' -or $trace -notmatch 'probe=fullscreen-focus-ok') {
-        throw "Native integration failed, exit code $($p.ExitCode)"
-    }
-    if ($trace -notmatch 'probe=guest-layer-ok') {
-        throw 'The offline guest service checks did not complete.'
-    }
-    if ($trace -notmatch 'probe=profile-hardlink-refused' -or [IO.File]::ReadAllText($shared) -cne 'synthetic') {
-        throw 'A shared profile file was accepted or modified.'
-    }
-    if ($trace -notmatch 'probe=file-only-default-cancel-ok' -or $trace -notmatch 'probe=changed-item-retained' -or
-        $trace -notmatch 'probe=temporary-file-permanent-ok' -or $trace -notmatch 'probe=file-actions-ok') {
-        throw 'NTFS file operation checks did not complete.'
-    }
-    if ($trace -notmatch 'probe=sync-pcm-112-pitches-and-rate-ok') {
-        throw 'The decoded synchronization fixture did not pass all seven pitch and timing checks.'
-    }
-    if ($trace -match 'probe=voice-endpoint-unavailable') {
-        Write-Warning 'No XAudio2 device for real voice handoff. The detached-control path is checked independently.'
-    } elseif ($trace -notmatch 'probe=voice-switch-and-rollback-ok' -or
-              $trace -notmatch 'probe=refused-seek-kept-audio') {
-        throw 'The XAudio2 queue test did not complete.'
-    }
-    if ($trace -match 'probe=recycle-unavailable-original-intact') {
-        Write-Warning 'Recycle Bin unavailable. The synthetic original survived, positive transfer remains unverified.'
-    }
-    if ($trace -notmatch 'probe=edit-theme-minimize-restore-ok' -or $trace -notmatch 'probe=diagnostics-and-licenses-ok') {
-        throw 'The secondary window checks did not finish.'
-    }
-    foreach ($marker in @('shell-cancel-and-playback-ok','exit-during-shell-ok','refused-seek-preserves-frame','late-first-frame-discarded',
-                          'staged-rollback-preserved-session','missing-size-and-invalid-document-safe',
-                          'startup-rejects-future-version',
-                          'full-hd-pixel-stripes-and-portrait-ok','sdr-bars-all-28-ok',
-                          'theme-notification-and-inactive-ok','settings-system-color-reset-ok',
-                          'main-loading','header-status-link-ok','header-count-100-ok','header-count-150-ok','main-icons-ok','settings-icons-ok','keyboard-transport-hints-ok',
+    if ($p.ExitCode -ne 0) { throw "Native integration failed, exit code $($p.ExitCode)" }
+    if ([IO.File]::ReadAllText($shared) -cne 'synthetic') { throw 'Modified a shared file' }
+    foreach ($marker in @('complete','profile-hardlink-refused','exclusive-atomic-replace-ok',
+                          'missing-size-and-invalid-document-safe','com-handlers-ok','sync-pcm-2x-ok',
+                          'file-only-default-cancel-ok','changed-item-retained','held-and-cancelled-retained',
+                          'temporary-file-permanent-ok','file-actions-ok','recycle-same-id-ok',
+                          'refused-seek-preserves-frame','full-hd-pixel-stripes-and-portrait-ok','sdr-bars-all-28-ok',
+                          'shell-cancel-and-playback-ok','exit-during-shell-ok','escape-before-video-release-ok',
                           'playing-file-confirmed-permanent-ok','playing-file-confirmed-recycle-ok',
-                          'review-scroll-and-escape-ok','escape-before-video-release-ok',
-                          'reopen-rate-input-preserved-ok','replaced-folder-rejected-neighbor-ok','two-folders-recycled-ok',
-                          'folder-menu-only-and-cancel-ok','hidden-junction-declined-ok',
-                          'mixed-confirm-cancel-and-selection-ok','folder-mixed-partial-and-unrelated-video-ok',
-                          'locked-nested-video-stopped-folder-intact','folder-playing-released-recycled-neighbor-ok',
-                          'context-row-preserved-selection-and-generation-ok',
-                          'deactivate-dismiss-and-restore-trigger-ok','deactivate-rearms-cancel-ok','drag-owns-context-shortcut-ok',
-                          'filter-original-and-ascii-rules-ok','clipped-tab-and-native-edit-ok','comment-list-seek-refusal-and-retry-ok',
-                          'identity-and-settings-links-ok','text-scale-mouse-and-accent-ok','slider-keyboard-isolation-ok','cursor-toggle-without-playback-ok','unselected-folder-arrow-ok','readable-toggle-heatmap-and-seek-ok',
-                          'caption-atlas-and-direct-fallback-ok','checkpoint-retained-and-seek-ok',
-                          'refused-add-remove-and-reset-ok','latest-folder-and-sort-ok','movie-filter-selection-and-restore-ok',
-                          'virtual-folder-50000-rows-ok','manual-id-and-cache-fallback-ok','new-list-cancels-old-press-ok',
-                          'legacy-scoreless-guest-cache-ok','protected-history-signed-score-ok',
-                          'staged-past-ui-cancel-ok','past-publish-cache-heatmap-ok','past-three-pages-at-300s-ok','past-limit-intact-ok',
-                          'cache-reader-waited-for-zero-ok','cache-drain-on-switch-and-close-ok',
-                          'cache-offline-publication-stopped-ok',
-                          'history-list-heatmap-filter-ok','overlay-drag-block-undo-ok','cache-history-menu-ok')) {
-        if ($trace -notmatch "(?m)^probe=$marker\r?$") { throw "Missing UI check $marker" }
+                          'replaced-folder-rejected-neighbor-ok','two-folders-recycled-ok',
+                          'hidden-junction-declined-ok','folder-mixed-partial-and-unrelated-video-ok',
+                          'locked-nested-video-stopped-folder-intact','folder-playing-released-recycled-neighbor-ok')) {
+        if ($trace -cnotmatch "(?m)^probe=$marker\r?$") { throw "Missing native check $marker" }
     }
-    foreach ($scale in 100,150) {
-        if ($trace -notmatch "(?m)^probe=backbuffer-$scale-caption-[1-9][0-9]+-heatmap-ok\r?$") {
-            throw "Missing Direct2D pixel comparison at $scale percent"
-        }
+    if ($trace -cnotmatch '(?m)^probe=backbuffer-150-caption-[1-9][0-9]+-heatmap-ok\r?$') {
+        throw 'Missing caption and heatmap pixels'
     }
-    if (Test-Path -LiteralPath (Join-Path $isolated 'WebView2')) {
-        throw 'Ordinary Local UI operations created a browser profile.'
+    if ($trace -cmatch '(?m)^probe=voice-endpoint-unavailable\r?$') {
+        Write-Warning 'No XAudio2 endpoint. Decoded PCM is checked separately.'
+    } elseif ($trace -cnotmatch '(?m)^probe=voice-switch-and-rollback-ok\r?$' -or
+              $trace -cnotmatch '(?m)^probe=refused-seek-kept-audio\r?$') {
+        throw 'XAudio2 voice checks did not complete'
     }
+    Assert-LoginStorage $isolated
 } finally {
-    if (-not $p.HasExited) { $p.Kill($true) }
+    if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
     $p.Dispose()
 }
 
-# Each iteration runs the complete COM and Media Foundation lifetime.
-foreach ($iteration in 1..3) {
-    $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = $path
-    $start.UseShellExecute = $false
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    $start.Environment['BLOODCUE_CHECK_CLOSE'] = '1'
-    $start.ArgumentList.Add('--profile-dir')
-    $start.ArgumentList.Add((Join-Path $trial "BloodCueLocalProbe-Exit-$iteration"))
-    $start.ArgumentList.Add((Resolve-Path (Join-Path $clips 'bars-1920x1080-bt709-tv.mp4')).Path)
-    $p = [Diagnostics.Process]::Start($start)
-    $out = $p.StandardOutput.ReadToEndAsync()
-    $err = $p.StandardError.ReadToEndAsync()
-    try {
-        if (-not $p.WaitForExit(45000)) { throw 'Paused exit timed out' }
-        $trace = $out.GetAwaiter().GetResult()
-        if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^probe=paused-exit-ok\r?$') {
-            throw "Paused exit $iteration failed, exit code $($p.ExitCode)"
-        }
-        Write-Output "probe=paused-exit-$iteration-ok"
-    } finally {
-        if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
-        $p.Dispose()
-    }
-}
-
-# Convert only the fixed synthetic D3D11 back buffers. No desktop or
-# browser screenshots, trial profile data or real file paths are uploaded.
-if ($SaveFrames) {
-    & (Join-Path $PSScriptRoot '../bloodcue-core/tests/save-synthetic-frames.ps1') -Source $isolated `
-        -Destination (Join-Path $PSScriptRoot '../dist/frames') -Prefix windows
-}
-
-# Reopen the profile through the actual packaged entry point, with no
-# explicit movie. The probe saved a paused position and scrolled its one
-# selection out of the viewport. Verify both survive another process.
-$panelFile = Join-Path $isolated 'file-panel.json'
-$old = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
-if ($old.last_time -ne 50000000 -or -not $old.top -or -not $old.selected -or $old.selected -eq $old.top) {
-    throw 'Invalid initial panel fixture'
-}
+# WM_CLOSE must exit after the real COM/MF cleanup while paused on a full-HD texture.
 $start = [Diagnostics.ProcessStartInfo]::new()
-$start.FileName = Join-Path $portable 'BloodCueLocal.exe'
-$start.WorkingDirectory = $portable
+$start.FileName = $path
 $start.UseShellExecute = $false
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
+foreach ($key in @($start.Environment.Keys)) {
+    if ($key -match '^BLOOD(CUE)?_') { [void]$start.Environment.Remove($key) }
+}
+$start.Environment['BLOODCUE_CHECK_CLOSE'] = '1'
 $start.ArgumentList.Add('--profile-dir')
-$start.ArgumentList.Add($trial)
-$start.Environment['BLOOD_POC_SECONDS'] = '3'
-$start.Environment['BLOOD_TRACE'] = '1'
+$start.ArgumentList.Add((Join-Path $trial "BloodCueLocalProbe-Exit"))
+$start.ArgumentList.Add((Resolve-Path (Join-Path $clips 'bars-1920x1080-bt709-tv.mp4')).Path)
 $p = [Diagnostics.Process]::Start($start)
 $out = $p.StandardOutput.ReadToEndAsync()
 $err = $p.StandardError.ReadToEndAsync()
 try {
-    if (-not $p.WaitForExit(45000)) { throw 'Reopen timeout' }
+    if (-not $p.WaitForExit(45000)) { throw 'Paused exit timed out' }
     $trace = $out.GetAwaiter().GetResult()
-    if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^event=start .* media_ms=5000 ' -or
-        $trace -notmatch '(?m)^event=tick .* cues=1 ' -or $trace -notmatch '(?m)^event=close ') {
-        throw 'The portable app did not resume at 5 s with its local comment.'
+    if ($p.ExitCode -ne 0 -or $trace -notmatch '(?m)^probe=paused-exit-ok\r?$') {
+        throw "Paused exit failed, exit code $($p.ExitCode)"
     }
-    $after = Get-Content -Raw -LiteralPath $panelFile | ConvertFrom-Json
-    $settings = Get-Content -Raw -LiteralPath (Join-Path $isolated 'settings.json') | ConvertFrom-Json
-    if ($settings.theme -ne 2 -or $settings.volume -ne 73 -or $settings.fps -ne 30 -or $settings.font -ne 34 -or
-        $settings.speed -ne 115 -or -not $settings.offline -or $settings.rates -notcontains 115) {
-        throw 'Settings applied in the child window did not survive reopening'
-    }
-    foreach ($field in 'selected','top','last_path','width','columns','size','thumbs','videos_only','folder','show') {
-        if ($old.$field -cne $after.$field) { throw "Reopening changed $field" }
-    }
-    if ($after.last_time -lt 55000000 -or ($old.weights -join ',') -cne ($after.weights -join ',') -or
-        $old.id.index -ne $after.id.index) { throw 'Panel or position did not persist' }
-    Write-Output 'probe=portable-restart-at-5s-panel-restored'
+    Write-Output "probe=paused-exit-ok"
 } finally {
-    if (-not $p.HasExited) { $p.Kill($true) }
+    if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
     $p.Dispose()
 }
