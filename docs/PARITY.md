@@ -1,10 +1,11 @@
 # Local の機能と共通仕様
 
-[機能対照表の全文](https://github.com/sh4869221b/bloodcue-core/blob/b6b76e38401e8680f722bdfd5fe18befe7a5c607/docs/PARITY.md) は実際に固定した Core と同じコミットです。Niconeon と Desktop MyGo の各挙動、採用した契約と異なる理由をまとめています。[実装の担当範囲](https://github.com/sh4869221b/bloodcue-core/blob/b6b76e38401e8680f722bdfd5fe18befe7a5c607/docs/BLOOD.md) と [関連 Issue](https://github.com/sh4869221b/bloodcue-core/blob/b6b76e38401e8680f722bdfd5fe18befe7a5c607/docs/ISSUES.md) も参照してください。
+[機能対照表の全文](https://github.com/sh4869221b/bloodcue-core/blob/135da99b287e72d46b9ef790be105115b8f0f84d/docs/PARITY.md) は実際に固定した Core と同じコミットです。Niconeon と Desktop MyGo の各挙動、採用した契約と異なる理由をまとめています。[実装の担当範囲](https://github.com/sh4869221b/bloodcue-core/blob/135da99b287e72d46b9ef790be105115b8f0f84d/docs/BLOOD.md) と [関連 Issue](https://github.com/sh4869221b/bloodcue-core/blob/135da99b287e72d46b9ef790be105115b8f0f84d/docs/ISSUES.md) も参照してください。
 
 | 操作 | 両アプリの動作 |
 | --- | --- |
 | Space、Home、← / →、Ctrl+↑ / ↓ | 再生・停止、先頭、5 秒戻す・進める、映像にフォーカスがあるときの 2 倍・等速。入力欄や一覧は独自のキーを優先 |
+| 音量の自動調整 | 既定オン。動画ごとに −15 LUFS を目安に減衰し、シークと速度変更で推定を維持。手動音量とミュートを優先 |
 | 音声・速度 | WSOLA で音程を維持。音声初期化や速度変更が失敗しても直前の適用値と保存値を保つ |
 | 描画方式 | 既定は D3D11。対応する H.264 では D3D12（実験版）を選択可能。変更は再起動後に反映し、非対応時は D3D11 に自動切替 |
 | C、Ctrl+L、Ctrl+I | 弾幕の表示、コメント一覧、概要。手動で一覧を読むと追従停止。現在位置に一度戻る操作と追従再開を区別。行からシーク可能 |
@@ -15,4 +16,4 @@
 
 Local は同名コメントを優先し、破損を自動通信で隠しません。右クリックのごみ箱移動はフォルダーを含む複数選択も扱います。Delete と Shift+Delete はファイルだけを対象に別々に確認します。ごみ箱が利用できないときに完全削除に切り替えません。
 
-両アプリとも [共通検査](https://github.com/sh4869221b/bloodcue-core/blob/b6b76e38401e8680f722bdfd5fe18befe7a5c607/tests/shared/contract.blood) と [認証の境界検査](https://github.com/sh4869221b/bloodcue-core/blob/b6b76e38401e8680f722bdfd5fe18befe7a5c607/tests/official-page.test.mjs) を実行します。
+両アプリとも [共通検査](https://github.com/sh4869221b/bloodcue-core/blob/135da99b287e72d46b9ef790be105115b8f0f84d/tests/shared/contract.blood) と [認証の境界検査](https://github.com/sh4869221b/bloodcue-core/blob/135da99b287e72d46b9ef790be105115b8f0f84d/tests/official-page.test.mjs) を実行します。
